@@ -1,0 +1,28 @@
+# Con cada cambio en GitHub: tipos, lógica, reglas de seguridad (contra el emulador de Firebase) y que compile.
+# La prueba de punta a punta (con el navegador) se corre a mano: npm run test:e2e
+name: Pruebas
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v5 # el emulador de Firestore necesita Java
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run test:rules
+      - run: npm run build

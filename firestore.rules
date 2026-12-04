@@ -1,0 +1,350 @@
+rules_version = '2';
+
+// Reglas de seguridad de la cantina. Se aplican en el servidor de Firebase: aunque alguien tenga
+// el link o modifique la app, no puede saltearlas. Tests: tests/rules/rules.test.ts (npm run test:rules).
+//
+// Modelo: cada dispositivo inicia sesión (anónima para el equipo, Google para las organizadoras) y se
+// "une" a una cantina creando members/{uid} (con su link personal + PIN, o con Google si es
+// organizadora), que lo vincula a una persona de staff/. El permiso
+// (equipo, caja, admin) y si está activa se leen SIEMPRE de staff/: si una organizadora desactiva a
+// alguien, pierde el acceso en todos sus dispositivos al instante. Pedidos y cobros nunca se borran;
+// los estados se escriben una sola vez.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isGoogle() {
+      return signedIn()
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email_verified == true;
+    }
+    function cantinaDoc(cid) { return /databases/$(database)/documents/cantinas/$(cid); }
+    function memberDoc(cid) { return /databases/$(database)/documents/cantinas/$(cid)/members/$(request.auth.uid); }
+    function staffDoc(cid, sid) { return /databases/$(database)/documents/cantinas/$(cid)/staff/$(sid); }
+
+    function isMember(cid) { return signedIn() && exists(memberDoc(cid)); }
+    function myStaffId(cid) { return get(memberDoc(cid)).data.staffId; }
+    function myStaff(cid) { return get(staffDoc(cid, myStaffId(cid))).data; }
+    function isActiveMember(cid) { return isMember(cid) && myStaff(cid).active == true; }
+    function hasRole(cid, roles) { return isActiveMember(cid) && myStaff(cid).role in roles; }
+    // caja: maneja la plata (cierre del día, stock, anular lo cobrado). Las organizadoras también.
+    function isCaja(cid) { return hasRole(cid, ['caja', 'admin']); }
+    function isOwner(cid) { return signedIn() && get(cantinaDoc(cid)).data.ownerUid == request.auth.uid; }
+    // organizadora: la dueña (también mientras arma la cantina) o alguien con permiso admin
+    function isManager(cid) { return isOwner(cid) || hasRole(cid, ['admin']); }
+
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function changedKeys() { return incoming().diff(existing()).affectedKeys(); }
+    function unset(field) { return !(field in existing()); }
+    function isNum(v) { return v is int || v is float; }
+    function isTime(v) { return isNum(v) && v > 1735689600000 && v < 4102444800000; } // ms, 2025–2100
+    function isText(v, max) { return v is string && v.size() <= max; }
+    function isName(v, max) { return isText(v, max) && v.size() > 0; }
+    function isJornada(v) { return v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'); }
+    function isId(v) { return v is string && v.matches('^[A-Za-z0-9_-]{1,40}$'); }
+    // "práctica" solo mientras la cantina está en modo práctica; lo real se acepta siempre
+    function practiceOk(cid) {
+      return !('practice' in incoming()) || incoming().practice == false
+        || (incoming().practice == true && get(cantinaDoc(cid)).data.get('practice', false) == true);
+    }
+
+    match /cantinas/{cid} {
+      // el nombre se muestra en la pantalla de invitación, antes de unirse (no tiene datos sensibles)
+      allow get: if signedIn();
+      // una organizadora busca sus cantinas al entrar con Google desde otro celular
+      allow list: if isGoogle() && resource.data.ownerUid == request.auth.uid;
+      allow create: if isGoogle()
+        && incoming().keys().hasOnly(['name', 'ownerUid', 'goal', 'alias', 'kitchenScreen', 'whatsapp', 'practice', 'createdAt'])
+        && incoming().ownerUid == request.auth.uid
+        && isName(incoming().name, 60) && isNum(incoming().goal) && incoming().goal >= 0
+        && isText(incoming().alias, 80) && isTime(incoming().createdAt)
+        && validCantinaOptions();
+      allow update: if hasRole(cid, ['admin'])
+        && changedKeys().hasOnly(['name', 'goal', 'alias', 'kitchenScreen', 'whatsapp', 'practice'])
+        && isName(incoming().name, 60) && isNum(incoming().goal) && incoming().goal >= 0
+        && isText(incoming().alias, 80)
+        && validCantinaOptions();
+      allow delete: if false;
+
+      // ---------- dispositivos unidos ----------
+      match /members/{uid} {
+        allow get: if signedIn() && (request.auth.uid == uid || isManager(cid));
+        allow list: if isManager(cid);
+        // update: reintentar o cambiar de persona en el mismo dispositivo, con las mismas condiciones
+        allow create, update: if signedIn() && request.auth.uid == uid && validJoin(cid);
+        // salir (cambiar de usuario) o quitarle el acceso a un dispositivo
+        allow delete: if signedIn() && (request.auth.uid == uid || isManager(cid));
+      }
+
+      // ---------- equipo ----------
+      match /staff/{sid} {
+        // con su link personal, cada uno ve su propio nombre al entrar (se lee por id, sin poder listar);
+        // la lista completa la ve solo quien ya es del equipo
+        allow get: if signedIn();
+        allow list: if isMember(cid);
+        allow create, update: if isManager(cid)
+          && incoming().keys().hasAll(['name', 'role', 'letter', 'active'])
+          && incoming().keys().hasOnly(['name', 'role', 'letter', 'active'])
+          && isName(incoming().name, 40)
+          && incoming().role in ['equipo', 'caja', 'admin']
+          && incoming().letter is string && incoming().letter.matches('^[A-Z]{1,3}$')
+          && incoming().active is bool;
+        allow delete: if false;
+      }
+
+      // PIN (equipo y caja) o email de Google (organizadoras): solo lo ven las organizadoras
+      match /staffSecrets/{sid} {
+        allow read: if isManager(cid);
+        allow create, update: if isManager(cid)
+          && incoming().keys().hasOnly(['pin', 'email'])
+          && (!('pin' in incoming()) || (incoming().pin is string && incoming().pin.matches('^[0-9]{4}$')))
+          && (!('email' in incoming()) || isText(incoming().email, 120));
+        allow delete: if false;
+      }
+
+      // links de invitación: uno por persona (se le manda por privado) y sirve solo para esa persona.
+      // Así nadie del grupo puede probar PINs de otro: para eso necesitaría el link personal del otro.
+      match /invites/{code} {
+        allow read: if isManager(cid);
+        allow create: if isManager(cid) && code.matches('^[a-z0-9-]{10,64}$')
+          && incoming().keys().hasAll(['createdAt', 'by', 'staffId'])
+          && incoming().keys().hasOnly(['createdAt', 'by', 'expiresAt', 'staffId'])
+          && isTime(incoming().createdAt) && isId(incoming().by) && isId(incoming().staffId)
+          && (!('expiresAt' in incoming()) || isTime(incoming().expiresAt));
+        allow delete: if isManager(cid);
+        allow update: if false;
+      }
+
+      // ---------- menú ----------
+      match /products/{pid} {
+        allow read: if isActiveMember(cid);
+        // la carta la editan las organizadoras y quien tiene permiso de caja (precios, altas, bajas)
+        allow create: if (isManager(cid) || isCaja(cid)) && validProduct();
+        allow update: if ((isManager(cid) || isCaja(cid)) && validProduct())
+          // cualquiera del equipo avisa que algo se agotó (o que volvió a haber)
+          || (isActiveMember(cid) && changedKeys().hasOnly(['out']) && incoming().out is bool);
+        allow delete: if false;
+      }
+
+      // ---------- pedidos ----------
+      match /orders/{oid} {
+        allow read: if isActiveMember(cid);
+        allow create: if isActiveMember(cid) && validNewOrder(cid);
+        allow update: if isActiveMember(cid) && validOrderUpdate(cid);
+        allow delete: if false;
+      }
+
+      // ---------- cobros ----------
+      match /payments/{payId} {
+        allow read: if isActiveMember(cid);
+        allow create: if isActiveMember(cid) && validPayment(cid);
+        // solo la caja anula un cobro (devolución o corrección) o marca una transferencia / MP como
+        // acreditada; nunca se borra
+        allow update: if isCaja(cid) && (
+          (changedKeys().hasOnly(['voidedAt', 'voidedBy']) && unset('voidedAt')
+            && isTime(incoming().voidedAt) && incoming().voidedBy == myStaffId(cid))
+          || (changedKeys().hasOnly(['verifiedAt', 'verifiedBy']) && unset('verifiedAt')
+            && existing().method in ['transferencia', 'mp']
+            && isTime(incoming().verifiedAt) && incoming().verifiedBy == myStaffId(cid))
+        );
+        allow delete: if false;
+      }
+
+      // ---------- stock del día (cuánto hay de cada producto controlado) ----------
+      match /stock/{jornada} {
+        allow read: if isActiveMember(cid);
+        allow create, update: if isCaja(cid) && isJornada(jornada)
+          && incoming().keys().hasOnly(['jornada', 'items', 'updatedAt'])
+          && incoming().jornada == jornada && incoming().items is map && incoming().items.size() <= 300
+          && isTime(incoming().updatedAt);
+        allow delete: if false;
+      }
+
+      // ---------- faltantes: lo avisa cualquiera, lo resuelve la caja ----------
+      match /faltantes/{fid} {
+        allow read: if isActiveMember(cid);
+        allow create: if isActiveMember(cid)
+          && incoming().keys().hasOnly(['text', 'by', 'byName', 'at', 'resolvedAt'])
+          && incoming().resolvedAt == null && isName(incoming().text, 100) && incoming().by == myStaffId(cid)
+          && isName(incoming().byName, 40) && isTime(incoming().at);
+        allow update: if isCaja(cid)
+          && changedKeys().hasOnly(['resolvedAt', 'resolvedBy']) && existing().resolvedAt == null
+          && isTime(incoming().resolvedAt) && incoming().resolvedBy == myStaffId(cid);
+        allow delete: if false;
+      }
+
+      // ---------- gastos (compras de la jornada): los carga y los ve la caja ----------
+      match /gastos/{gid} {
+        allow read: if isCaja(cid);
+        allow create: if isCaja(cid)
+          && incoming().keys().hasAll(['jornada', 'concepto', 'monto', 'deCaja', 'by', 'byName', 'at'])
+          && incoming().keys().hasOnly(['jornada', 'concepto', 'monto', 'deCaja', 'by', 'byName', 'at', 'practice'])
+          && isJornada(incoming().jornada) && isName(incoming().concepto, 60)
+          && isNum(incoming().monto) && incoming().monto > 0 && incoming().monto <= 10000000
+          && incoming().deCaja is bool && incoming().by == myStaffId(cid)
+          && isName(incoming().byName, 40) && isTime(incoming().at)
+          && practiceOk(cid);
+        allow update: if isCaja(cid)
+          && changedKeys().hasOnly(['voidedAt', 'voidedBy']) && unset('voidedAt')
+          && isTime(incoming().voidedAt) && incoming().voidedBy == myStaffId(cid);
+        allow delete: if false;
+      }
+
+      // ---------- resumen de cada jornada (lo guarda la caja al cerrar; alimenta los reportes) ----------
+      match /resumenes/{jornada} {
+        allow read: if isCaja(cid);
+        allow create, update: if isCaja(cid) && isJornada(jornada)
+          && incoming().jornada == jornada
+          && incoming().keys().hasAll(['jornada', 'vendido', 'cobrado', 'pedidos', 'porProducto', 'porPersona', 'updatedAt'])
+          && incoming().keys().hasOnly(['jornada', 'pedidos', 'anulados', 'cuentas', 'vendido', 'cobrado', 'porCobrar',
+               'ticketPromedio', 'gastos', 'gastosCaja', 'ganancia', 'porMedio', 'porLugar', 'porHora', 'porPersona',
+               'porProducto', 'porMesa', 'cierre', 'updatedAt'])
+          && isNum(incoming().vendido) && isNum(incoming().cobrado) && isTime(incoming().updatedAt)
+          && incoming().porProducto is list && incoming().porProducto.size() <= 500
+          && incoming().porPersona is list && incoming().porPersona.size() <= 100
+          && (!('cierre' in incoming()) || (incoming().cierre is map && incoming().cierre.size() <= 12));
+        allow delete: if false;
+      }
+
+      // ---------- registro de cortes y errores (para diagnosticar a distancia) ----------
+      match /logs/{logId} {
+        allow read: if isManager(cid);
+        allow create: if isActiveMember(cid)
+          && incoming().keys().hasOnly(['by', 'kind', 'at', 'ms', 'pending', 'detail', 'ua'])
+          && incoming().by == myStaffId(cid)
+          && isName(incoming().kind, 20) && isTime(incoming().at)
+          && (!('detail' in incoming()) || isText(incoming().detail, 500))
+          && (!('ua' in incoming()) || isText(incoming().ua, 200))
+          && (!('ms' in incoming()) || (incoming().ms is int && incoming().ms >= 0 && incoming().ms < 604800000))
+          && (!('pending' in incoming()) || (incoming().pending is int && incoming().pending >= 0 && incoming().pending < 100000));
+        allow update, delete: if false;
+      }
+    }
+
+    // Menú público para clientes (nombre de la cantina, WhatsApp de pedidos, productos y precios): lo lee
+    // cualquiera que tenga el link, sin login; lo publica la caja. No se puede listar (no se descubren cantinas).
+    match /publicMenus/{cid} {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if isCaja(cid)
+        && incoming().keys().hasOnly(['name', 'whatsapp', 'items', 'updatedAt'])
+        // nombre y WhatsApp: copia exacta de la cantina (los cambia solo una organizadora en Ajustes)
+        && incoming().name == get(cantinaDoc(cid)).data.name
+        && incoming().whatsapp == get(cantinaDoc(cid)).data.get('whatsapp', '')
+        && incoming().items is list && incoming().items.size() <= 300
+        && isTime(incoming().updatedAt);
+      allow delete: if false;
+    }
+
+    function validCantinaOptions() {
+      let d = incoming();
+      return (!('kitchenScreen' in d) || d.kitchenScreen is bool)
+        && (!('practice' in d) || d.practice is bool)
+        && (!('whatsapp' in d) || (d.whatsapp is string && d.whatsapp.matches('^[0-9]{0,15}$')));
+    }
+
+    // Unirse: la persona elegida tiene que existir y estar activa. La dueña se une a la cantina que
+    // acaba de crear; el resto necesita un código de invitación válido y su PIN (o, si es organizadora,
+    // entrar con la cuenta de Google registrada).
+    function validJoin(cid) {
+      let d = incoming();
+      let staff = get(staffDoc(cid, d.staffId)).data;
+      let secret = get(/databases/$(database)/documents/cantinas/$(cid)/staffSecrets/$(d.staffId)).data;
+      return d.keys().hasAll(['staffId', 'joinedAt'])
+        && d.keys().hasOnly(['staffId', 'invite', 'pin', 'joinedAt'])
+        && isId(d.staffId) && isTime(d.joinedAt)
+        && staff.active == true
+        && ((isOwner(cid) && staff.role == 'admin' && isGoogle() && request.auth.token.email == secret.email)
+            || validInvite(cid, d, staff, secret));
+    }
+
+    function validInvite(cid, d, staff, secret) {
+      let inv = get(/databases/$(database)/documents/cantinas/$(cid)/invites/$(d.invite)).data;
+      return ('invite' in d) && d.invite is string && d.invite.matches('^[a-z0-9-]{10,64}$')
+        && exists(/databases/$(database)/documents/cantinas/$(cid)/invites/$(d.invite))
+        // personal: sirve solo para la persona a la que se le mandó (y vence, si tiene fecha)
+        && inv.staffId == d.staffId
+        && request.time.toMillis() < inv.get('expiresAt', 4102444800000)
+        && (staff.role == 'admin'
+              ? (isGoogle() && request.auth.token.email == secret.email)
+              : (('pin' in d) && d.pin == secret.pin));
+    }
+
+    function validProduct() {
+      let d = incoming();
+      return d.keys().hasAll(['name', 'price', 'cat', 'station', 'stock', 'out', 'active'])
+        && d.keys().hasOnly(['name', 'price', 'cat', 'station', 'stock', 'out', 'active'])
+        && isName(d.name, 60) && isNum(d.price) && d.price >= 0 && d.price <= 10000000
+        && isText(d.cat, 40) && d.station in ['cocina', 'directo']
+        && d.stock is bool && d.out is bool && d.active is bool;
+    }
+
+    function validNewOrder(cid) {
+      let d = incoming();
+      let me = myStaffId(cid);
+      return d.keys().hasAll(['jornada', 'code', 'seq', 'lugar', 'mesa', 'cliente', 'note', 'items', 'total', 'kitchen', 'by', 'byName', 'sentAt', 'done', 'closedAt'])
+        && d.keys().hasOnly(['jornada', 'code', 'seq', 'lugar', 'mesa', 'cliente', 'note', 'items', 'total', 'kitchen', 'by', 'byName', 'sentAt', 'done', 'closedAt', 'closedBy', 'readyAt', 'deliveredAt', 'practice'])
+        && practiceOk(cid)
+        && d.by == me
+        && isJornada(d.jornada) && isName(d.code, 12) && d.seq is int && d.seq > 0
+        && d.lugar in ['mesa', 'caja', 'retirar']
+        && (d.lugar == 'mesa' ? (d.mesa is int && d.mesa > 0 && d.mesa < 1000) : d.mesa == null)
+        && (d.lugar == 'retirar' ? isName(d.cliente, 40) : (d.cliente == null || isName(d.cliente, 40)))
+        && isText(d.note, 200)
+        && d.items is list && d.items.size() > 0 && d.items.size() <= 60
+        && d.total is int && d.total >= 0 && d.total <= 100000000
+        && d.kitchen is bool && isName(d.byName, 40) && isTime(d.sentAt)
+        // sin nada para cocinar (o si la cocina no usa la app) nace entregado; con cocina, nace nuevo
+        && (d.kitchen
+              ? (d.done == false && !('readyAt' in d) && !('deliveredAt' in d))
+              : (d.done == true && isTime(d.readyAt) && isTime(d.deliveredAt)))
+        // la venta directa en caja se cobra en el momento: nace cerrada; mesas y para retirar nacen abiertos
+        && (d.lugar == 'caja'
+              ? (isTime(d.closedAt) && d.closedBy == me)
+              : (d.closedAt == null && !('closedBy' in d)));
+    }
+
+    // Cada estado es una marca de tiempo que se escribe una sola vez.
+    function validOrderUpdate(cid) {
+      let keys = changedKeys();
+      let me = myStaffId(cid);
+      return (
+          // cocina empieza a preparar / lo marca listo
+          keys.hasOnly(['prepAt']) && unset('prepAt') && isTime(incoming().prepAt)
+        ) || (
+          keys.hasOnly(['readyAt']) && unset('readyAt') && isTime(incoming().readyAt)
+        ) || (
+          // entregado en la mesa
+          keys.hasOnly(['deliveredAt', 'done']) && unset('deliveredAt') && isTime(incoming().deliveredAt) && incoming().done == true
+        ) || (
+          // mesa cobrada y cerrada
+          keys.hasOnly(['closedAt', 'closedBy']) && existing().closedAt == null
+          && isTime(incoming().closedAt) && incoming().closedBy == me
+        ) || (
+          // anulado, con motivo y quién lo anuló. Lo ya entregado o cobrado solo lo anula la caja.
+          keys.hasOnly(['voidedAt', 'voidReason', 'voidedBy', 'done', 'closedAt', 'closedBy']) && unset('voidedAt')
+          && isTime(incoming().voidedAt) && isText(incoming().voidReason, 120)
+          && incoming().voidedBy == me && incoming().done == true
+          && (existing().closedAt != null
+                ? !keys.hasAny(['closedAt', 'closedBy'])
+                : (isTime(incoming().closedAt) && incoming().closedBy == me))
+          && (isCaja(cid) || (existing().closedAt == null && unset('deliveredAt')))
+        );
+    }
+
+    function validPayment(cid) {
+      let d = incoming();
+      return d.keys().hasAll(['jornada', 'orderIds', 'label', 'lugar', 'amount', 'method', 'by', 'byName', 'at'])
+        && d.keys().hasOnly(['jornada', 'orderIds', 'label', 'lugar', 'amount', 'method', 'received', 'by', 'byName', 'at', 'practice'])
+        && practiceOk(cid)
+        && isJornada(d.jornada)
+        && d.orderIds is list && d.orderIds.size() > 0 && d.orderIds.size() <= 60
+        && isName(d.label, 60) && d.lugar in ['mesa', 'caja', 'retirar']
+        && isNum(d.amount) && d.amount > 0 && d.amount <= 10000000
+        && d.method in ['efectivo', 'transferencia', 'mp']
+        && (!('received' in d) || (isNum(d.received) && d.received >= d.amount))
+        && d.by == myStaffId(cid) && isName(d.byName, 40) && isTime(d.at);
+    }
+  }
+}

@@ -1,0 +1,255 @@
+// Vender en la caja. Dos formas:
+// - Paga ahora: venta directa (una botella de agua, una gaseosa). Se cobra en el momento y no es de ninguna mesa.
+// - Para retirar: pedido a nombre de alguien (por WhatsApp o en persona); se paga al retirarlo (o antes, si
+//   transfirió). Si lleva comida, va a cocina y desde acá se le avisa por WhatsApp cuando está listo.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { hhmm } from '../../domain/jornada';
+import { money } from '../../domain/money';
+import { findPedidoInText } from '../../domain/pedidoLink';
+import { addToCart, cartToItems, itemsTotal, needsKitchen, orderStatus, qtyByProduct, type CartLine } from '../../domain/orders';
+import { changeFor } from '../../domain/payments';
+import { tabKeyOf } from '../../domain/tabs';
+import type { Order } from '../../domain/types';
+import { cajaSale, markDelivered, type PaymentPart } from '../../data/actions';
+import { useCantina } from '../../data/store';
+import { now } from '../../lib/clock';
+import { notify } from '../../lib/notify';
+import { IMPORT_EVENT, markImported, stashImport, takeImport } from '../../lib/importPedido';
+import { usePersisted } from '../../lib/usePersisted';
+import { Btn, Sheet, inputClass } from '../../ui/kit';
+import { Composer, useSendOrder, type Dest } from '../mesas/Composer';
+import { TableView, avisarListo } from '../mesas/TableView';
+import { CartLines } from '../shared/Cart';
+import { MenuPicker } from '../shared/MenuPicker';
+import { PayPanel } from '../shared/PayPanel';
+
+export function Venta() {
+  const { session, me, products, productsById, cantina, tabs } = useCantina();
+  const [cart, setCart] = usePersisted<CartLine[]>(`cantina-venta-${session.cid}`, []);
+  const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<'ahora' | 'retirar'>('ahora');
+  const [name, setName] = useState('');
+  const [openTab, setOpenTab] = useState<string | null>(null);
+  const [composer, setComposer] = useState<Dest | null>(null);
+  const [pasting, setPasting] = useState(false);
+  const build = useSendOrder();
+  const cartRef = useRef(cart);
+  cartRef.current = cart;
+
+  // pedido de un cliente que llegó por WhatsApp: se carga para revisarlo y guardarlo
+  useEffect(() => {
+    if (!products.length) return; // esperar a tener la carta
+    const apply = () => {
+      const p = takeImport(session.cid);
+      if (!p) return;
+      const lines: CartLine[] = p.items
+        .filter((it) => productsById[it.id]?.active)
+        .map((it) => ({ key: Math.random().toString(36).slice(2, 10), pid: it.id, qty: it.qty, note: '' }));
+      if (!lines.length) return notify('Ese pedido no tiene productos de la carta actual.', 'warn');
+      // había una venta a medio armar: no se pisa sin preguntar
+      if (cartRef.current.length && !confirm(`Tenés productos cargados en Vender. ¿Los borro y cargo el pedido de ${p.name || 'WhatsApp'}?`)) {
+        return notify('Terminá la venta que estabas armando y después tocá de nuevo el link del pedido.', 'info');
+      }
+      setCart(lines);
+      setName(p.name);
+      setMode('retirar');
+      setOpen(true);
+      const missing = p.items.length - lines.length;
+      const before = markImported(session.cid, p, now());
+      if (before) notify(`⚠ Este pedido de ${p.name || 'WhatsApp'} ya se había cargado a las ${hhmm(before)}. Fijate que no esté repetido antes de guardarlo.`, 'warn');
+      else notify(`📲 Pedido de ${p.name || 'WhatsApp'} cargado: revisalo y tocá "Guardar pedido para retirar".${missing ? ' Algún producto ya no está en la carta.' : ''}`, 'info');
+    };
+    apply();
+    window.addEventListener(IMPORT_EVENT, apply);
+    return () => window.removeEventListener(IMPORT_EVENT, apply);
+  }, [products.length, productsById, session.cid, setCart]);
+
+  const { items } = cartToItems(cart, productsById);
+  const total = itemsTotal(items);
+  const count = items.reduce((s, i) => s + i.qty, 0);
+  const kitchen = cantina?.kitchenScreen !== false && needsKitchen(items);
+
+  function reset() {
+    setCart([]);
+    setName('');
+    setMode('ahora');
+    setOpen(false);
+    // arriba está la lista "Para retirar": que quede a la vista para la próxima venta
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function chargeNow(parts: PaymentPart[]) {
+    if (!me) return;
+    const order = build(cart, 'caja', null, name.trim().slice(0, 40) || null, '');
+    if (!order) return;
+    cajaSale(session.cid, order, parts, me);
+    const cash = parts.find((p) => p.method === 'efectivo');
+    const change = cash?.received ? changeFor(cash.amount, cash.received) : 0;
+    notify(`✔ Venta ${order.code}: ${money(order.total)}${change ? ` · vuelto ${money(change)}` : ''}${order.kitchen ? ' · pedido a cocina' : ''}`, 'ok');
+    reset();
+  }
+
+  function saveForPickup() {
+    const who = name.trim().slice(0, 40);
+    if (!who) return notify('Escribí a nombre de quién es el pedido.', 'warn');
+    // mismo nombre = misma cuenta: si son dos personas distintas, que se distingan
+    const key = tabKeyOf({ id: '', lugar: 'retirar', mesa: null, cliente: who });
+    if (tabs.some((t) => t.key === key) && !confirm(`Ya hay un pedido sin cobrar a nombre de ${who}. Se van a cobrar juntos. ¿Es la misma persona? (Si no, tocá Cancelar y agregale la inicial del apellido.)`)) return;
+    if (build(cart, 'retirar', null, who, '')) reset();
+  }
+
+  return (
+    <div className="pb-28">
+      <ParaRetirar onCobrar={setOpenTab} />
+      {cantina?.whatsapp && (
+        <Btn variant="ghost" className="mb-3 w-full" onClick={() => setPasting(true)}>
+          📋 Pegar pedido de WhatsApp
+        </Btn>
+      )}
+      <PasteSheet open={pasting} onClose={() => setPasting(false)} />
+      <MenuPicker id="venta" qty={qtyByProduct(cart)} onAdd={(p) => setCart((c) => addToCart(c, p.id))} stickyTop="top-[3.6rem]" />
+      {count > 0 && (
+        <div className="fixed inset-x-0 bottom-[calc(4.6rem+env(safe-area-inset-bottom))] z-30 px-3">
+          <Btn big className="mx-auto flex max-w-xl items-center justify-between px-5 shadow-xl" onClick={() => setOpen(true)}>
+            <span>
+              🛒 {count} · {money(total)}
+            </span>
+            <span>Seguir ›</span>
+          </Btn>
+        </div>
+      )}
+
+      <Sheet open={open} onClose={() => setOpen(false)} title="Venta">
+        <CartLines cart={cart} setCart={setCart} />
+        <div className="mt-4 grid grid-cols-2 gap-1 rounded-2xl bg-white p-1" role="tablist">
+          {(
+            [
+              ['ahora', '💵 Paga ahora'],
+              ['retirar', '📲 Para retirar'],
+            ] as const
+          ).map(([m, label]) => (
+            <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => setMode(m)} className={`rounded-xl py-3 font-bold ${mode === m ? 'bg-ink text-white' : 'text-mut'}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+        {(mode === 'retirar' || kitchen) && (
+          <input
+            value={name}
+            maxLength={40}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={mode === 'retirar' ? 'A nombre de… (ej: Juan, el del WhatsApp)' : 'Nombre para llamarlo cuando esté listo (opcional)'}
+            aria-label="Nombre del cliente"
+            className={inputClass + ' mt-3'}
+          />
+        )}
+        <div className="mt-4">
+          {mode === 'ahora' ? (
+            items.length > 0 && <PayPanel key={total} amount={total} confirmLabel={`Cobrar ${money(total)}`} onConfirm={chargeNow} />
+          ) : (
+            <>
+              <p className="mb-3 text-sm text-mut">
+                Queda en la lista de arriba{kitchen ? ' y va a cocina' : ''}. Se cobra cuando lo retiran (o antes, si ya transfirió: tocá "Cobrar" en la lista).
+              </p>
+              <Btn big disabled={!items.length || !name.trim()} onClick={saveForPickup}>
+                Guardar pedido para retirar · {money(total)}
+              </Btn>
+            </>
+          )}
+        </div>
+      </Sheet>
+
+      {openTab && (
+        <TableView
+          tabKey={openTab}
+          onClose={() => setOpenTab(null)}
+          onAddOrder={(d) => {
+            setOpenTab(null);
+            setComposer(d);
+          }}
+        />
+      )}
+      {composer && <Composer dest={composer} onClose={() => setComposer(null)} />}
+    </div>
+  );
+}
+
+/** Pedidos para retirar (y ventas en caja con comida) que todavía no se entregaron o no se cobraron. */
+export function pendingPickups(orders: Order[]): Order[] {
+  return orders
+    .filter((o) => (o.lugar === 'retirar' || (o.lugar === 'caja' && o.kitchen)) && !o.voidedAt && (o.closedAt === null || !o.deliveredAt))
+    .sort((a, b) => a.sentAt - b.sentAt);
+}
+
+function ParaRetirar({ onCobrar }: { onCobrar: (tabKey: string) => void }) {
+  const { session, orders, cantina } = useCantina();
+  const pending = pendingPickups(orders);
+  if (!pending.length) return null;
+  return (
+    <section className="mb-3 rounded-2xl border-2 border-line bg-white p-2">
+      <h2 className="px-1 text-sm font-bold tracking-wide text-mut uppercase">Para retirar ({pending.length})</h2>
+      {pending.map((o) => {
+        const st = orderStatus(o);
+        const unpaid = o.closedAt === null;
+        return (
+          <div key={o.id} className="flex flex-wrap items-center gap-2 border-t border-line py-2 first-of-type:border-0">
+            <div className="min-w-0 flex-1 px-1">
+              <b>{o.cliente ?? 'Sin nombre'}</b> <span className="text-mut">· {o.code}</span>
+              <div className="text-sm text-mut">
+                {o.items.map((i) => `${i.qty}× ${i.name}`).join(', ')} · {money(o.total)} ·{' '}
+                {unpaid ? <b className="text-brand">paga al retirar</b> : <span className="text-ok">pagado</span>}
+              </div>
+            </div>
+            {(st === 'nuevo' || st === 'preparando') && <span className="rounded-full bg-orange-100 px-3 py-1 text-sm font-bold text-orange-800">🔥 en cocina</span>}
+            {st === 'listo' && (
+              <>
+                <span className="rounded-full bg-green-100 px-3 py-1 text-sm font-bold text-green-800">✅ listo</span>
+                <Btn variant="ghost" onClick={() => avisarListo(o.cliente, cantina?.name ?? 'la cantina')}>
+                  📲 Avisar
+                </Btn>
+              </>
+            )}
+            {unpaid ? (
+              <Btn onClick={() => onCobrar(tabKeyOf(o))}>Cobrar</Btn>
+            ) : (
+              st === 'listo' && (
+                <Btn variant="ok" onClick={() => markDelivered(session.cid, o)}>
+                  Entregado
+                </Btn>
+              )
+            )}
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+/** Pegar el mensaje del cliente cuando el link no abre la app (en iPhone se abre en Safari). */
+function PasteSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { session } = useCantina();
+  const [text, setText] = useState('');
+  const found = useMemo(() => findPedidoInText(text), [text]);
+  const otherCantina = !!found && found.cid !== session.cid;
+
+  function load() {
+    if (!found || otherCantina) return;
+    setText('');
+    onClose();
+    stashImport(found.cid, found.pedido); // "Vender" lo carga para revisarlo
+  }
+
+  return (
+    <Sheet open={open} onClose={onClose} title="Pegar pedido de WhatsApp">
+      <p className="mb-2 text-sm text-mut">
+        En WhatsApp mantené apretado el mensaje del cliente y tocá <b>Copiar</b>. Después mantené apretado acá abajo y tocá <b>Pegar</b>.
+      </p>
+      <textarea className={inputClass + ' h-40 text-base'} value={text} onChange={(e) => setText(e.target.value)} placeholder="Pegá el mensaje acá" aria-label="Mensaje del cliente" />
+      {text.trim() && !found && <p className="mt-2 text-sm font-semibold text-warn">No encuentro el pedido en ese texto. Copiá el mensaje completo, con el link del final.</p>}
+      {otherCantina && <p className="mt-2 text-sm font-semibold text-bad">Ese pedido es para otra cantina.</p>}
+      <Btn big className="mt-3" disabled={!found || otherCantina} onClick={load}>
+        {found && !otherCantina ? `Cargar el pedido de ${found.pedido.name || 'WhatsApp'}` : 'Cargar el pedido'}
+      </Btn>
+    </Sheet>
+  );
+}

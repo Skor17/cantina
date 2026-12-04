@@ -1,0 +1,96 @@
+// Un pedido (comanda) dentro de una mesa: estado, ítems y acciones (entregar, anular, mostrar).
+import { hhmm, minutesSince } from '../../domain/jornada';
+import { STATUS_LABEL, canDeliver, canVoid, isLate, lugarLabel, orderStatus } from '../../domain/orders';
+import type { Order, OrderStatus } from '../../domain/types';
+import { markDelivered, voidOrder } from '../../data/actions';
+import { useCantina } from '../../data/store';
+import { now } from '../../lib/clock';
+import { Btn } from '../../ui/kit';
+
+export const STATUS_CHIP: Record<OrderStatus, string> = {
+  nuevo: 'bg-blue-100 text-blue-800',
+  preparando: 'bg-orange-100 text-orange-800',
+  listo: 'bg-green-100 text-green-800',
+  entregado: 'bg-gray-200 text-gray-700',
+  anulado: 'bg-red-100 text-red-800',
+};
+
+export function askVoid(cid: string, o: Order, staffId: string): void {
+  const reason = prompt(`¿Anular el pedido ${o.code}? Escribí el motivo:`, '');
+  if (reason !== null) voidOrder(cid, o, staffId, reason.trim() || 'sin motivo');
+}
+
+export function OrderCard({ order: o, onShow, showAlways = false }: { order: Order; onShow?: () => void; showAlways?: boolean }) {
+  const { session, me, pendingIds } = useCantina();
+  const t = now();
+  const status = orderStatus(o);
+  const late = isLate(o, t);
+  return (
+    <article className="rounded-2xl bg-white p-3">
+      <header className="flex items-center justify-between gap-2">
+        <span className="text-lg font-extrabold">{o.code}</span>
+        <span className="flex items-center gap-2">
+          <span className={`text-sm ${late ? 'font-bold text-bad' : 'text-mut'}`}>
+            {hhmm(o.sentAt)} · {minutesSince(o.sentAt, t)} min
+          </span>
+          <span className={`rounded-full px-3 py-1 text-sm font-bold ${STATUS_CHIP[status]}`}>{STATUS_LABEL[status]}</span>
+        </span>
+      </header>
+      <ul className="my-2">
+        {o.items.map((i, k) => (
+          <li key={k}>
+            <b>{i.qty}×</b> {i.name}
+            {i.note && <span className="font-semibold text-warn"> · {i.note}</span>}
+          </li>
+        ))}
+      </ul>
+      {o.note && <div className="mb-2 rounded-lg bg-yellow-100 px-2 py-1">📝 {o.note}</div>}
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-sm text-mut">
+          {o.byName}
+          {pendingIds.has(o.id) && <b className="ml-2 text-warn">⏳ sin subir</b>}
+        </span>
+        <span className="flex gap-2">
+          {status !== 'anulado' && canDeliver(o) && (
+            <Btn variant="ok" onClick={() => markDelivered(session.cid, o)}>
+              Entregado
+            </Btn>
+          )}
+          {onShow && status !== 'anulado' && (showAlways || status === 'nuevo' || status === 'preparando') && (
+            <Btn variant="ghost" onClick={onShow}>
+              Mostrar
+            </Btn>
+          )}
+          {me && canVoid(o, me.role) && (
+            <Btn variant="gray" onClick={() => askVoid(session.cid, o, me.id)}>
+              Anular
+            </Btn>
+          )}
+        </span>
+      </div>
+    </article>
+  );
+}
+
+/** Pedido en pantalla completa: para mostrarlo o dictarlo en cocina cuando no hay señal. */
+export function TicketView({ order: o, onClose }: { order: Order; onClose: () => void }) {
+  return (
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-white p-5" onClick={onClose}>
+      <p className="text-mut">Mostrale esta pantalla a cocina · tocá para cerrar</p>
+      <div className="mt-2 text-6xl font-extrabold">{o.code}</div>
+      <div className="text-3xl font-bold">{lugarLabel(o)}</div>
+      <ul className="mt-4 grid gap-2">
+        {o.items.map((i, k) => (
+          <li key={k} className="text-3xl">
+            <b>{i.qty}×</b> {i.name}
+            {i.note && <div className="text-2xl font-bold text-warn">📝 {i.note}</div>}
+          </li>
+        ))}
+      </ul>
+      {o.note && <div className="mt-4 rounded-xl bg-yellow-100 p-3 text-2xl">📝 {o.note}</div>}
+      <p className="mt-6 text-mut">
+        {o.byName} · {hhmm(o.sentAt)}
+      </p>
+    </div>
+  );
+}

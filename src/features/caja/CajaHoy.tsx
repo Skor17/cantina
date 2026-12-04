@@ -1,0 +1,339 @@
+// La caja del día, en vivo: cuánto se cobró, gastos y ganancia, mesas sin cobrar, cuánto tiene que rendir
+// cada uno, qué se vendió (para saber qué encargar), transferencias por verificar y el cierre de caja.
+import { useMemo, useState } from 'react';
+import { formatJornada, hhmm } from '../../domain/jornada';
+import { money, parseMoney } from '../../domain/money';
+import { METHOD_LABEL } from '../../domain/payments';
+import { summarizeDay, unverifiedPayments } from '../../domain/reports';
+import { addGasto, saveResumen, verifyPayment, voidGasto, voidPayment } from '../../data/actions';
+import { useCantina } from '../../data/store';
+import { now } from '../../lib/clock';
+import { notify } from '../../lib/notify';
+import { plural } from '../../lib/text';
+import { Btn, Empty, Field, SectionTitle, Sheet, inputClass } from '../../ui/kit';
+import { downloadExcel } from '../admin/excel';
+
+export function Stat({ label, value, tone = '' }: { label: string; value: string; tone?: string }) {
+  return (
+    <div className="rounded-2xl bg-white p-3 text-center">
+      <b className={`block text-2xl ${tone}`}>{value}</b>
+      <span className="text-sm text-mut">{label}</span>
+    </div>
+  );
+}
+
+export function CajaHoy() {
+  const { session, me, cantina, staff, orders, payments, gastos, tabs, jornada } = useCantina();
+  const nameOf = (id: string, fallback: string) => staff.find((x) => x.id === id)?.name ?? fallback;
+  const practice = cantina?.practice === true;
+  const s = useMemo(() => summarizeDay(jornada, orders, payments, gastos, practice), [jornada, orders, payments, gastos, practice]);
+  const pendientes = unverifiedPayments(payments, practice);
+  const [closing, setClosing] = useState(false);
+  const [addingGasto, setAddingGasto] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  async function excel() {
+    setBusy(true);
+    try {
+      await downloadExcel({ cantinaName: cantina?.name ?? 'cantina', title: `Jornada ${formatJornada(jornada)}`, fileTag: practice ? `${jornada}_PRACTICA` : jornada, days: [s], orders, payments, gastos });
+      notify('✔ Excel descargado', 'ok');
+    } catch (e) {
+      console.error(e);
+      notify('No se pudo generar el Excel.', 'warn');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="pb-6">
+      <div className="rounded-2xl bg-white p-4 text-center">
+        <div className="text-sm text-mut">Cobrado hoy · {formatJornada(jornada)}</div>
+        <div className="text-4xl font-extrabold text-ok">{money(s.cobrado)}</div>
+        <div className="mt-1 text-sm text-mut">
+          {plural(s.cuentas, 'cuenta', 'cuentas')} · promedio {money(s.ticketPromedio)}
+          {s.gastos > 0 && (
+            <>
+              {' · '}gastos {money(s.gastos)} · <b className="text-ink">ganancia {money(s.ganancia)}</b>
+            </>
+          )}
+        </div>
+      </div>
+
+      <div className="mt-2 grid grid-cols-3 gap-2">
+        <Stat label="efectivo" value={money(s.porMedio.efectivo)} />
+        <Stat label="transferencia" value={money(s.porMedio.transferencia)} />
+        <Stat label="Mercado Pago" value={money(s.porMedio.mp)} />
+      </div>
+
+      {pendientes.length > 0 && (
+        <>
+          <SectionTitle>Transferencias y MP por verificar ({pendientes.length})</SectionTitle>
+          <p className="mb-2 text-sm text-mut">Fijate en la app del banco o de Mercado Pago que hayan llegado y tocá "Llegó".</p>
+          <div className="rounded-2xl bg-white">
+            {pendientes.map((p) => (
+              <div key={p.id} className="flex items-center gap-2 border-b border-line p-2 last:border-0">
+                <span className="flex-1 text-sm">
+                  {hhmm(p.at)} · <b>{p.label}</b> · {METHOD_LABEL[p.method]} · {p.byName}
+                </span>
+                <b>{money(p.amount)}</b>
+                {me && (
+                  <Btn variant="ok" onClick={() => verifyPayment(session.cid, p.id, me.id)}>
+                    Llegó ✓
+                  </Btn>
+                )}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      <SectionTitle>Mesas y pedidos sin cobrar ({tabs.length})</SectionTitle>
+      {tabs.length ? (
+        <div className="rounded-2xl bg-white">
+          {tabs.map((t) => (
+            <div key={t.key} className="flex justify-between border-b border-line p-3 last:border-0">
+              <span>
+                <b>{t.label}</b> <span className="text-sm text-mut">· {t.waiters.map((w) => w.name).join(', ')}</span>
+              </span>
+              <b className="text-brand">{money(t.remaining)}</b>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <Empty>No hay nada sin cobrar.</Empty>
+      )}
+
+      <SectionTitle>Gastos de hoy</SectionTitle>
+      <div className="rounded-2xl bg-white">
+        {gastos.map((g) => (
+          <div key={g.id} className={`flex items-center gap-2 border-b border-line p-2 last:border-0 ${g.voidedAt ? 'opacity-50' : ''}`}>
+            <span className="flex-1 text-sm">
+              {hhmm(g.at)} · <b>{g.concepto}</b> · {g.deCaja ? 'con plata de la caja' : 'lo pagó otro'} · {g.byName}
+              {g.voidedAt ? ' · ANULADO' : ''}
+            </span>
+            <b className={g.voidedAt ? 'line-through' : ''}>{money(g.monto)}</b>
+            {!g.voidedAt && me && (
+              <button type="button" className="rounded-lg px-2 py-1 text-sm text-bad" onClick={() => confirm(`¿Anular el gasto "${g.concepto}"?`) && voidGasto(session.cid, g.id, me.id)}>
+                Anular
+              </button>
+            )}
+          </div>
+        ))}
+        {!gastos.length && <p className="p-3 text-sm text-mut">Hielo, pan, gas… lo que se compre se anota acá para saber la ganancia real.</p>}
+      </div>
+      <Btn variant="ghost" className="mt-2 w-full" onClick={() => setAddingGasto(true)}>
+        + Anotar un gasto
+      </Btn>
+
+      <SectionTitle>Rendición por persona</SectionTitle>
+      {s.porPersona.length ? (
+        <div className="overflow-x-auto rounded-2xl bg-white">
+          <table className="w-full text-left text-sm">
+            <thead className="text-mut">
+              <tr>
+                <th className="p-2">Persona</th>
+                <th className="p-2 text-right">Efectivo a rendir</th>
+                <th className="p-2 text-right">Transf. + MP</th>
+                <th className="p-2 text-right">Vendió</th>
+              </tr>
+            </thead>
+            <tbody className="tabular-nums">
+              {s.porPersona.map((p) => (
+                <tr key={p.staffId} className="border-t border-line">
+                  <td className="p-2 font-semibold">{nameOf(p.staffId, p.name)}</td>
+                  <td className="p-2 text-right font-bold">{money(p.efectivo)}</td>
+                  <td className="p-2 text-right">{money(p.transferencia + p.mp)}</td>
+                  <td className="p-2 text-right text-mut">{money(p.vendido)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <Empty>Todavía no hay ventas.</Empty>
+      )}
+
+      <SectionTitle>Qué se vendió</SectionTitle>
+      <div className="mb-2 grid grid-cols-3 gap-2">
+        <Stat label="mesas" value={money(s.porLugar.mesa)} />
+        <Stat label="venta en caja" value={money(s.porLugar.caja)} />
+        <Stat label="para retirar" value={money(s.porLugar.retirar)} />
+      </div>
+      {s.porProducto.length ? (
+        <div className="rounded-2xl bg-white">
+          {s.porProducto.map((p) => (
+            <div key={p.pid || p.name} className="flex justify-between border-b border-line p-2 last:border-0">
+              <span>
+                <b>{p.qty}×</b> {p.name}
+              </span>
+              <span>{money(p.total)}</span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <Empty>—</Empty>
+      )}
+
+      <SectionTitle>Cobros</SectionTitle>
+      {payments.length ? (
+        <div className="rounded-2xl bg-white">
+          {[...payments]
+            .sort((a, b) => b.at - a.at)
+            .map((p) => (
+              <div key={p.id} className={`flex items-center gap-2 border-b border-line p-2 last:border-0 ${p.voidedAt ? 'opacity-50' : ''}`}>
+                <span className="flex-1 text-sm">
+                  {hhmm(p.at)} · <b>{p.label}</b> · {METHOD_LABEL[p.method]} · {p.byName}
+                  {p.verifiedAt ? ' · ✓ llegó' : ''}
+                  {p.voidedAt ? ' · ANULADO' : ''}
+                </span>
+                <b className={p.voidedAt ? 'line-through' : ''}>{money(p.amount)}</b>
+                {!p.voidedAt && me && (
+                  <button
+                    type="button"
+                    className="rounded-lg px-2 py-1 text-sm text-bad"
+                    onClick={() => confirm(`¿Anular el cobro de ${money(p.amount)} (${p.label})? Por ejemplo, si se devolvió la plata.`) && voidPayment(session.cid, p.id, me.id)}
+                  >
+                    Anular
+                  </button>
+                )}
+              </div>
+            ))}
+        </div>
+      ) : (
+        <Empty>Sin cobros.</Empty>
+      )}
+
+      <div className="mt-5 grid gap-2">
+        <Btn big onClick={() => setClosing(true)}>
+          🔒 Cerrar la caja del día
+        </Btn>
+        <Btn variant="ok" onClick={() => void excel()} disabled={busy || !orders.length}>
+          📥 Excel de hoy
+        </Btn>
+      </div>
+      {closing && <CierreSheet onClose={() => setClosing(false)} />}
+      {addingGasto && <GastoSheet onClose={() => setAddingGasto(false)} />}
+    </div>
+  );
+}
+
+function GastoSheet({ onClose }: { onClose: () => void }) {
+  const { session, me, cantina, jornada } = useCantina();
+  const [concepto, setConcepto] = useState('');
+  const [monto, setMonto] = useState('');
+  const [deCaja, setDeCaja] = useState(true);
+  const n = parseMoney(monto);
+
+  function save() {
+    if (!me || !concepto.trim() || !n) return notify('Completá qué se compró y cuánto salió.', 'warn');
+    addGasto(session.cid, { jornada, concepto, monto: n, deCaja, by: me, practice: cantina?.practice });
+    notify(`✔ Gasto anotado: ${concepto.trim()} ${money(n)}`, 'ok');
+    onClose();
+  }
+
+  return (
+    <Sheet open onClose={onClose} title="Anotar un gasto">
+      <div className="grid gap-3">
+        <Field label="¿Qué se compró?">
+          <input className={inputClass} value={concepto} maxLength={60} onChange={(e) => setConcepto(e.target.value)} placeholder="ej: 2 bolsas de hielo" autoFocus />
+        </Field>
+        <div className="flex flex-wrap gap-2">
+          {['Hielo', 'Pan', 'Gaseosas', 'Gas', 'Carbón', 'Descartables'].map((q) => (
+            <button key={q} type="button" onClick={() => setConcepto(q)} className="rounded-full border-2 border-line bg-white px-3 py-2 text-sm font-semibold">
+              {q}
+            </button>
+          ))}
+        </div>
+        <Field label="¿Cuánto salió?">
+          <input className={inputClass} inputMode="numeric" value={monto} onChange={(e) => setMonto(e.target.value.replace(/[^\d]/g, '').slice(0, 8))} placeholder="$0" />
+        </Field>
+        <label className="flex items-center gap-3 rounded-2xl bg-white p-3">
+          <input type="checkbox" checked={deCaja} onChange={(e) => setDeCaja(e.target.checked)} className="h-6 w-6" />
+          <span>
+            <b>Se pagó con plata de la caja</b>
+            <span className="block text-sm text-mut">Así al cerrar se descuenta del efectivo que tiene que haber.</span>
+          </span>
+        </label>
+        <Btn big onClick={save} disabled={!concepto.trim() || !n}>
+          Guardar gasto
+        </Btn>
+      </div>
+    </Sheet>
+  );
+}
+
+function CierreSheet({ onClose }: { onClose: () => void }) {
+  const { session, me, cantina, orders, payments, gastos, tabs, jornada } = useCantina();
+  const practice = cantina?.practice === true;
+  const s = summarizeDay(jornada, orders, payments, gastos, practice);
+  const pendientes = unverifiedPayments(payments, practice);
+  const [fondo, setFondo] = useState('');
+  const [contado, setContado] = useState('');
+  const esperado = (parseMoney(fondo) ?? 0) + s.porMedio.efectivo - s.gastosCaja;
+  const counted = parseMoney(contado);
+  const diff = counted === null ? null : counted - esperado;
+
+  function save() {
+    if (!me || counted === null) return;
+    if (practice) {
+      notify('🧪 Así se cierra la caja. Como es práctica, no se guardó nada.', 'ok');
+      return onClose();
+    }
+    saveResumen(session.cid, s, { fondo: parseMoney(fondo) ?? 0, contado: counted, esperado, by: me.id, byName: me.name, at: now() });
+    notify(`✔ Caja cerrada: ${money(s.cobrado)} cobrados${diff ? ` · ${diff > 0 ? 'sobran' : 'faltan'} ${money(Math.abs(diff))}` : ' · cierra justo'}`, 'ok');
+    onClose();
+  }
+
+  return (
+    <Sheet open onClose={onClose} title="Cerrar la caja">
+      {tabs.length > 0 && (
+        <p className="mb-3 rounded-2xl bg-orange-50 p-3 font-semibold text-warn">
+          ⚠ {tabs.length === 1 ? 'Queda 1 mesa o pedido' : `Quedan ${tabs.length} mesas o pedidos`} sin cobrar por {money(tabs.reduce((x, t) => x + t.remaining, 0))}. Conviene cobrarlos antes de cerrar.
+        </p>
+      )}
+      {pendientes.length > 0 && (
+        <p className="mb-3 rounded-2xl bg-orange-50 p-3 font-semibold text-warn">
+          ⚠ Hay {plural(pendientes.length, 'transferencia o pago de MP', 'transferencias o pagos de MP')} sin verificar por {money(pendientes.reduce((x, p) => x + p.amount, 0))}. Revisalos en "Hoy".
+        </p>
+      )}
+      <div className="grid gap-3">
+        <label className="grid gap-1">
+          <span className="text-xs font-bold tracking-wide text-mut uppercase">Fondo inicial (cambio con el que se empezó)</span>
+          <input className={inputClass} inputMode="numeric" value={fondo} onChange={(e) => setFondo(e.target.value.replace(/\D/g, ''))} placeholder="$0" />
+        </label>
+        <div className="rounded-2xl bg-white p-3">
+          <div className="flex justify-between">
+            <span>Efectivo cobrado</span>
+            <b>{money(s.porMedio.efectivo)}</b>
+          </div>
+          {s.gastosCaja > 0 && (
+            <div className="flex justify-between">
+              <span>Gastos pagados con la caja</span>
+              <b>−{money(s.gastosCaja)}</b>
+            </div>
+          )}
+          <div className="flex justify-between text-lg">
+            <span>Tendría que haber en la caja</span>
+            <b>{money(esperado)}</b>
+          </div>
+        </div>
+        <label className="grid gap-1">
+          <span className="text-xs font-bold tracking-wide text-mut uppercase">Efectivo contado</span>
+          <input className={inputClass} inputMode="numeric" value={contado} onChange={(e) => setContado(e.target.value.replace(/\D/g, ''))} placeholder="Contá la plata de la caja" />
+        </label>
+        {diff !== null && (
+          <div className={`rounded-2xl p-3 text-center text-2xl font-extrabold ${diff === 0 ? 'bg-green-100 text-ok' : 'bg-red-100 text-bad'}`}>
+            {diff === 0 ? 'Cierra justo ✔' : diff > 0 ? `Sobran ${money(diff)}` : `Faltan ${money(-diff)}`}
+          </div>
+        )}
+        <p className="text-sm text-mut">
+          Ganancia del día: <b>{money(s.ganancia)}</b> (cobrado {money(s.cobrado)} − gastos {money(s.gastos)}).
+        </p>
+        <Btn big disabled={counted === null} onClick={save}>
+          Guardar cierre
+        </Btn>
+      </div>
+    </Sheet>
+  );
+}

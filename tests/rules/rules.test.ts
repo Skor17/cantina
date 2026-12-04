@@ -1,0 +1,418 @@
+// Tests de las reglas de seguridad contra el emulador de Firestore: npm run test:rules
+import { readFileSync } from 'node:fs';
+import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
+
+let env: RulesTestEnvironment;
+
+const T = Date.parse('2026-12-05T21:00:00-03:00');
+const CID = 'c1';
+// links personales: cada persona tiene el suyo
+const INV = { lucia: 'inv-lucia-0001', carla: 'inv-carla-0002', caro: 'inv-caro-00003', pedro: 'inv-pedro-0004', martina: 'inv-martina-05' } as const;
+const P = (path: string) => `cantinas/${CID}/${path}`;
+
+const google = (uid: string, email: string) =>
+  env.authenticatedContext(uid, { email, email_verified: true, firebase: { sign_in_provider: 'google.com' } }).firestore();
+const anon = (uid: string) => env.authenticatedContext(uid, { firebase: { sign_in_provider: 'anonymous' } }).firestore();
+
+// dispositivos ya unidos (ver seed)
+const owner = () => google('owner', 'ana@gmail.com'); // Ana, dueña y organizadora
+const lucia = () => anon('dev-lucia'); // equipo (moza)
+const carla = () => anon('dev-carla'); // equipo (cocina)
+const caro = () => anon('dev-caro'); // caja
+const pedro = () => anon('dev-pedro'); // desactivado
+const stranger = () => anon('stranger'); // abrió el link pero no se unió
+
+const burgerItem = { pid: 'burger', name: 'Hamburguesa', price: 5500, qty: 1, cat: 'Comida', station: 'cocina', note: '' };
+const cocaItem = { pid: 'coca', name: 'Gaseosa', price: 2000, qty: 1, cat: 'Bebida', station: 'directo', note: '' };
+const newOrder = (extra: Record<string, unknown> = {}) => ({
+  jornada: '2026-12-05', code: 'L-2', seq: 2, lugar: 'mesa', mesa: 4, cliente: null, note: '', items: [burgerItem], total: 5500,
+  kitchen: true, by: 'lucia', byName: 'Lucía', sentAt: T, done: false, closedAt: null, ...extra,
+});
+const newPayment = (extra: Record<string, unknown> = {}) => ({
+  jornada: '2026-12-05', orderIds: ['o1'], label: 'Mesa 4', lugar: 'mesa', amount: 5500, method: 'efectivo', received: 10000,
+  by: 'lucia', byName: 'Lucía', at: T, ...extra,
+});
+const product = { name: 'Hamburguesa', price: 5500, cat: 'Comida', station: 'cocina', stock: false, out: false, active: true };
+const voidBy = (staffId: string, extra: Record<string, unknown> = {}) =>
+  ({ voidedAt: T + 9, voidReason: 'error', voidedBy: staffId, done: true, closedAt: T + 9, closedBy: staffId, ...extra });
+
+async function seed() {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.doc(`cantinas/${CID}`).set({ name: 'Cantina G1', ownerUid: 'owner', goal: 0, alias: '', whatsapp: '5491122334455', practice: false, createdAt: T });
+    const staff: Record<string, [string, string, string, boolean]> = {
+      ana: ['Ana', 'admin', 'A', true],
+      martina: ['Martina', 'admin', 'M', true],
+      lucia: ['Lucía', 'equipo', 'L', true],
+      carla: ['Carla', 'equipo', 'C', true],
+      caro: ['Caro', 'caja', 'K', true],
+      pedro: ['Pedro', 'equipo', 'P', false],
+    };
+    for (const [id, [name, role, letter, active]] of Object.entries(staff)) {
+      await db.doc(P(`staff/${id}`)).set({ name, role, letter, active });
+    }
+    await db.doc(P('staffSecrets/ana')).set({ email: 'ana@gmail.com' });
+    await db.doc(P('staffSecrets/martina')).set({ email: 'martina@gmail.com' });
+    await db.doc(P('staffSecrets/lucia')).set({ pin: '1234' });
+    await db.doc(P('staffSecrets/carla')).set({ pin: '5678' });
+    await db.doc(P('staffSecrets/caro')).set({ pin: '4321' });
+    await db.doc(P('staffSecrets/pedro')).set({ pin: '0000' });
+    for (const [staffId, code] of Object.entries(INV)) await db.doc(P(`invites/${code}`)).set({ createdAt: T, by: 'ana', staffId });
+    await db.doc(P('members/owner')).set({ staffId: 'ana', joinedAt: T });
+    for (const [uid, staffId, pin] of [['dev-lucia', 'lucia', '1234'], ['dev-carla', 'carla', '5678'], ['dev-caro', 'caro', '4321'], ['dev-pedro', 'pedro', '0000']]) {
+      await db.doc(P(`members/${uid}`)).set({ staffId, invite: INV[staffId as keyof typeof INV], pin, joinedAt: T });
+    }
+    await db.doc(P('products/burger')).set(product);
+    await db.doc(P('orders/o1')).set(newOrder({ code: 'L-1', seq: 1 }));
+    await db.doc(P('payments/pay1')).set(newPayment());
+  });
+}
+
+beforeAll(async () => {
+  env = await initializeTestEnvironment({
+    projectId: 'demo-cantina-rules',
+    firestore: { rules: readFileSync('firestore.rules', 'utf8'), host: '127.0.0.1', port: 8080 },
+  });
+});
+afterAll(async () => env?.cleanup());
+beforeEach(async () => {
+  await env.clearFirestore();
+  await seed();
+});
+
+describe('acceso', () => {
+  it('sin iniciar sesión no se lee nada', async () => {
+    const db = env.unauthenticatedContext().firestore();
+    await assertFails(db.doc(`cantinas/${CID}`).get());
+    await assertFails(db.collection(P('orders')).get());
+  });
+
+  it('quien abrió su link ve el nombre de la cantina y el suyo, pero no la lista del equipo, pedidos, menú ni cobros', async () => {
+    await assertSucceeds(stranger().doc(`cantinas/${CID}`).get());
+    await assertSucceeds(stranger().doc(P('staff/lucia')).get());
+    await assertFails(stranger().collection(P('staff')).get()); // los nombres del equipo, solo para el equipo
+    await assertSucceeds(lucia().collection(P('staff')).get());
+    await assertFails(stranger().collection(P('orders')).get());
+    await assertFails(stranger().collection(P('products')).get());
+    await assertFails(stranger().collection(P('payments')).get());
+  });
+
+  it('nadie puede listar todas las cantinas', async () => {
+    await assertFails(stranger().collection('cantinas').get());
+    await assertFails(lucia().collection('cantinas').get());
+  });
+
+  it('PINs, emails e invitaciones solo los ven las organizadoras', async () => {
+    await assertFails(lucia().doc(P('staffSecrets/lucia')).get());
+    await assertFails(caro().doc(P('staffSecrets/lucia')).get());
+    await assertFails(lucia().collection(P('invites')).get());
+    await assertFails(carla().collection(P('members')).get());
+    await assertSucceeds(owner().doc(P('staffSecrets/lucia')).get());
+    await assertSucceeds(owner().collection(P('invites')).get());
+  });
+
+  it('alguien desactivado pierde el acceso en el acto', async () => {
+    await assertFails(pedro().collection(P('orders')).get());
+    await assertSucceeds(lucia().collection(P('orders')).get());
+    await assertSucceeds(owner().doc(P('staff/lucia')).update({ active: false }));
+    await assertFails(lucia().collection(P('orders')).get());
+  });
+});
+
+describe('unirse con el link', () => {
+  const join = (db: ReturnType<typeof anon>, uid: string, data: Record<string, unknown>) =>
+    db.doc(P(`members/${uid}`)).set({ joinedAt: T, ...data });
+
+  it('con su link y su PIN (equipo o caja)', async () => {
+    await assertSucceeds(join(anon('dev-new'), 'dev-new', { staffId: 'lucia', invite: INV.lucia, pin: '1234' }));
+    await assertSucceeds(join(anon('dev-new2'), 'dev-new2', { staffId: 'caro', invite: INV.caro, pin: '4321' }));
+  });
+
+  it('el link de una persona no sirve para otra: nadie puede probar PINs ajenos', async () => {
+    await assertFails(join(anon('dev-new'), 'dev-new', { staffId: 'caro', invite: INV.lucia, pin: '4321' }));
+    await assertFails(join(anon('dev-new'), 'dev-new', { staffId: 'ana', invite: INV.lucia }));
+  });
+
+  it('los links los crea una organizadora, uno por persona', async () => {
+    await assertSucceeds(owner().doc(P('invites/inv-nuevo-00001')).set({ createdAt: T, by: 'ana', staffId: 'carla' }));
+    await assertFails(owner().doc(P('invites/inv-grupal-0001')).set({ createdAt: T, by: 'ana' })); // link grupal: no
+    await assertFails(owner().doc(P('invites/CON-MAYUSCULAS-1')).set({ createdAt: T, by: 'ana', staffId: 'carla' }));
+    await assertFails(caro().doc(P('invites/inv-caja-000001')).set({ createdAt: T, by: 'caro', staffId: 'caro' }));
+  });
+
+  it('PIN incorrecto, invitación inválida o persona desactivada: no entra', async () => {
+    await assertFails(join(anon('dev-new'), 'dev-new', { staffId: 'lucia', invite: INV.lucia, pin: '9999' }));
+    await assertFails(join(anon('dev-new'), 'dev-new', { staffId: 'lucia', invite: 'otro-codigo-x', pin: '1234' }));
+    await assertFails(join(anon('dev-new'), 'dev-new', { staffId: 'lucia', pin: '1234' }));
+    await assertFails(join(anon('dev-new'), 'dev-new', { staffId: 'pedro', invite: INV.pedro, pin: '0000' }));
+  });
+
+  it('no se puede unir en nombre de otro dispositivo ni hacerse pasar por otra persona', async () => {
+    await assertFails(join(anon('dev-new'), 'dev-otro', { staffId: 'lucia', invite: INV.lucia, pin: '1234' }));
+    await assertFails(lucia().doc(P('members/dev-lucia')).update({ staffId: 'ana' }));
+    await assertFails(lucia().doc(P('members/dev-lucia')).update({ staffId: 'carla' })); // con el PIN de Lucía
+  });
+
+  it('en el mismo celular se puede cambiar de persona con el link y el PIN de la otra', async () => {
+    await assertSucceeds(join(lucia(), 'dev-lucia', { staffId: 'carla', invite: INV.carla, pin: '5678' }));
+  });
+
+  it('una organizadora entra solo con su cuenta de Google', async () => {
+    await assertSucceeds(join(google('uid-martina', 'martina@gmail.com'), 'uid-martina', { staffId: 'martina', invite: INV.martina }));
+    await assertFails(join(google('uid-x', 'otra@gmail.com'), 'uid-x', { staffId: 'martina', invite: INV.martina }));
+    await assertFails(join(anon('dev-new'), 'dev-new', { staffId: 'martina', invite: INV.martina, pin: '' }));
+  });
+
+  it('la dueña arma su cantina nueva y se une sin invitación', async () => {
+    const db = google('uid-sofi', 'sofi@gmail.com');
+    await assertSucceeds(db.doc('cantinas/c2').set({ name: 'Cantina G2', ownerUid: 'uid-sofi', goal: 0, alias: '', createdAt: T }));
+    await assertSucceeds(db.doc('cantinas/c2/staff/sofi').set({ name: 'Sofi', role: 'admin', letter: 'S', active: true }));
+    await assertSucceeds(db.doc('cantinas/c2/staffSecrets/sofi').set({ email: 'sofi@gmail.com' }));
+    await assertSucceeds(db.doc('cantinas/c2/members/uid-sofi').set({ staffId: 'sofi', joinedAt: T }));
+    await assertSucceeds(db.doc('cantinas/c2/products/p1').set(product));
+    // la dueña no puede entrar como otra organizadora sin el link de esa persona
+    await assertSucceeds(db.doc('cantinas/c2/staff/vale').set({ name: 'Vale', role: 'admin', letter: 'V', active: true }));
+    await assertSucceeds(db.doc('cantinas/c2/staffSecrets/vale').set({ email: 'vale@gmail.com' }));
+    await assertFails(db.doc('cantinas/c2/members/uid-sofi').set({ staffId: 'vale', joinedAt: T }));
+    // y no puede meterse en la cantina de otra
+    await assertFails(db.doc(P('members/uid-sofi')).set({ staffId: 'ana', joinedAt: T }));
+  });
+
+  it('la organizadora decide si la cocina usa la pantalla, el WhatsApp y el modo práctica; el equipo no', async () => {
+    await assertSucceeds(owner().doc(`cantinas/${CID}`).update({ kitchenScreen: false, whatsapp: '5491122334455', practice: true }));
+    await assertFails(owner().doc(`cantinas/${CID}`).update({ whatsapp: 'https://evil.example' }));
+    await assertFails(caro().doc(`cantinas/${CID}`).update({ practice: false }));
+    await assertFails(caro().doc(`cantinas/${CID}`).update({ kitchenScreen: true }));
+    await assertFails(owner().doc(`cantinas/${CID}`).update({ kitchenScreen: 'no' }));
+  });
+
+  it('solo con Google se crea una cantina, y a nombre propio', async () => {
+    await assertFails(anon('dev-new').doc('cantinas/c3').set({ name: 'X', ownerUid: 'dev-new', goal: 0, alias: '', createdAt: T }));
+    await assertFails(google('uid-sofi', 'sofi@gmail.com').doc('cantinas/c3').set({ name: 'X', ownerUid: 'owner', goal: 0, alias: '', createdAt: T }));
+  });
+});
+
+describe('pedidos', () => {
+  it('se crean solo a nombre propio', async () => {
+    await assertSucceeds(lucia().doc(P('orders/o2')).set(newOrder()));
+    await assertFails(lucia().doc(P('orders/o3')).set(newOrder({ by: 'carla' })));
+  });
+
+  it('un pedido de mesa nace abierto y sin estados; sin cocina nace entregado', async () => {
+    await assertFails(lucia().doc(P('orders/o2')).set(newOrder({ deliveredAt: T })));
+    await assertFails(lucia().doc(P('orders/o2')).set(newOrder({ closedAt: T, closedBy: 'lucia' })));
+    await assertFails(lucia().doc(P('orders/o2')).set(newOrder({ descuento: 100 })));
+    await assertFails(lucia().doc(P('orders/o2')).set(newOrder({ mesa: null })));
+    const bebida = { items: [cocaItem], total: 2000, kitchen: false };
+    await assertFails(lucia().doc(P('orders/o2')).set(newOrder(bebida))); // sin marcarlo entregado
+    await assertSucceeds(lucia().doc(P('orders/o2')).set(newOrder({ ...bebida, readyAt: T, deliveredAt: T, done: true })));
+  });
+
+  it('la venta directa en caja se cobra en el momento: nace cerrada', async () => {
+    const caja = { lugar: 'caja', mesa: null, items: [cocaItem], total: 2000, kitchen: false, readyAt: T, deliveredAt: T, done: true };
+    await assertSucceeds(lucia().doc(P('orders/k1')).set(newOrder({ ...caja, closedAt: T, closedBy: 'lucia' })));
+    await assertFails(lucia().doc(P('orders/k2')).set(newOrder(caja))); // abierta no
+    await assertFails(lucia().doc(P('orders/k3')).set(newOrder({ ...caja, closedAt: T, closedBy: 'carla' })));
+  });
+
+  it('un pedido para retirar lleva nombre y queda abierto hasta que se cobra', async () => {
+    const retirar = { lugar: 'retirar', mesa: null, cliente: 'Juan' };
+    await assertSucceeds(lucia().doc(P('orders/r1')).set(newOrder(retirar)));
+    await assertFails(lucia().doc(P('orders/r2')).set(newOrder({ ...retirar, cliente: null })));
+    await assertFails(lucia().doc(P('orders/r3')).set(newOrder({ ...retirar, closedAt: T, closedBy: 'lucia' })));
+  });
+
+  it('cocina empieza y termina, y cada estado se marca una sola vez', async () => {
+    await assertSucceeds(carla().doc(P('orders/o1')).update({ prepAt: T + 1 }));
+    await assertFails(carla().doc(P('orders/o1')).update({ prepAt: T + 2 }));
+    await assertSucceeds(carla().doc(P('orders/o1')).update({ readyAt: T + 3 }));
+    await assertSucceeds(lucia().doc(P('orders/o1')).update({ deliveredAt: T + 5, done: true }));
+    await assertFails(lucia().doc(P('orders/o1')).update({ deliveredAt: T + 6 }));
+  });
+
+  it('cerrar la mesa: una sola vez y a nombre propio', async () => {
+    await assertFails(lucia().doc(P('orders/o1')).update({ closedAt: T + 7, closedBy: 'caro' }));
+    await assertSucceeds(lucia().doc(P('orders/o1')).update({ closedAt: T + 7, closedBy: 'lucia' }));
+    await assertFails(caro().doc(P('orders/o1')).update({ closedAt: T + 8, closedBy: 'caro' }));
+  });
+
+  it('el total es un número entero razonable', async () => {
+    await assertFails(lucia().doc(P('orders/t1')).set(newOrder({ total: 5500.5 })));
+    await assertFails(lucia().doc(P('orders/t2')).set(newOrder({ total: -1 })));
+    await assertFails(lucia().doc(P('orders/t3')).set(newOrder({ total: 1e9 })));
+  });
+
+  it('no se pueden cambiar ítems ni total', async () => {
+    await assertFails(lucia().doc(P('orders/o1')).update({ total: 1 }));
+    await assertFails(owner().doc(P('orders/o1')).update({ items: [] }));
+  });
+
+  it('anular: abierto y sin entregar, cualquiera; entregado o cobrado, solo caja', async () => {
+    await assertFails(lucia().doc(P('orders/o1')).update(voidBy('carla'))); // firma como otra persona
+    await assertSucceeds(carla().doc(P('orders/o1')).update(voidBy('carla')));
+
+    await assertSucceeds(lucia().doc(P('orders/o2')).set(newOrder()));
+    await assertSucceeds(lucia().doc(P('orders/o2')).update({ readyAt: T + 1 }));
+    await assertSucceeds(lucia().doc(P('orders/o2')).update({ deliveredAt: T + 2, done: true }));
+    await assertFails(lucia().doc(P('orders/o2')).update(voidBy('lucia', { done: true }))); // ya entregado
+    await assertSucceeds(caro().doc(P('orders/o2')).update(voidBy('caro')));
+
+    await assertSucceeds(lucia().doc(P('orders/o3')).set(newOrder()));
+    await assertSucceeds(lucia().doc(P('orders/o3')).update({ closedAt: T + 3, closedBy: 'lucia' }));
+    await assertFails(lucia().doc(P('orders/o3')).update({ voidedAt: T + 9, voidReason: 'x', voidedBy: 'lucia', done: true }));
+    await assertFails(owner().doc(P('orders/o3')).update({ voidedAt: T + 9, voidReason: 'x', voidedBy: 'ana', done: true, closedAt: T + 99, closedBy: 'ana' }));
+    await assertSucceeds(owner().doc(P('orders/o3')).update({ voidedAt: T + 9, voidReason: 'x', voidedBy: 'ana', done: true }));
+  });
+
+  it('nadie borra pedidos', async () => {
+    await assertFails(owner().doc(P('orders/o1')).delete());
+    await assertFails(lucia().doc(P('orders/o1')).delete());
+  });
+});
+
+describe('menú', () => {
+  it('el equipo no cambia precios pero avisa agotados; la caja edita la carta', async () => {
+    await assertFails(lucia().doc(P('products/burger')).update({ price: 1 }));
+    await assertFails(lucia().doc(P('products/nuevo')).set(product));
+    await assertSucceeds(carla().doc(P('products/burger')).update({ out: true }));
+    await assertSucceeds(caro().doc(P('products/burger')).update({ price: 6500 }));
+    await assertSucceeds(caro().doc(P('products/nuevo')).set({ ...product, name: 'Nuevo' }));
+    await assertFails(caro().doc(P('products/nuevo2')).set({ ...product, price: -1 }));
+  });
+
+  it('la organizadora edita y da de alta; nadie borra', async () => {
+    await assertSucceeds(owner().doc(P('products/burger')).update({ price: 6000, stock: true }));
+    await assertSucceeds(owner().doc(P('products/papas')).set({ ...product, name: 'Papas', station: 'directo' }));
+    await assertFails(owner().doc(P('products/papas2')).set({ ...product, price: -5 }));
+    await assertFails(owner().doc(P('products/papas3')).set({ ...product, station: 'afuera' }));
+    await assertFails(owner().doc(P('products/burger')).delete());
+  });
+});
+
+describe('cobros', () => {
+  it('cada uno cobra a su nombre', async () => {
+    await assertSucceeds(lucia().doc(P('payments/p2')).set(newPayment()));
+    await assertFails(lucia().doc(P('payments/p3')).set(newPayment({ by: 'carla' })));
+    await assertFails(lucia().doc(P('payments/p4')).set(newPayment({ received: 100 })));
+    await assertFails(lucia().doc(P('payments/p5')).set(newPayment({ method: 'bitcoin' })));
+    await assertFails(lucia().doc(P('payments/p6')).set(newPayment({ label: '' })));
+  });
+
+  it('la caja marca transferencias y MP como acreditadas (una vez, a su nombre); el efectivo no', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().doc(P('payments/transf')).set(newPayment({ method: 'transferencia', received: null }));
+    });
+    await assertFails(lucia().doc(P('payments/transf')).update({ verifiedAt: T + 1, verifiedBy: 'lucia' }));
+    await assertFails(caro().doc(P('payments/transf')).update({ verifiedAt: T + 1, verifiedBy: 'carla' }));
+    await assertSucceeds(caro().doc(P('payments/transf')).update({ verifiedAt: T + 1, verifiedBy: 'caro' }));
+    await assertFails(caro().doc(P('payments/transf')).update({ verifiedAt: T + 2, verifiedBy: 'caro' }));
+    await assertFails(caro().doc(P('payments/pay1')).update({ verifiedAt: T + 1, verifiedBy: 'caro' })); // efectivo
+  });
+
+  it('lo de práctica solo se carga con el modo práctica prendido (no se pueden esconder ventas reales)', async () => {
+    await assertFails(lucia().doc(P('orders/pr1')).set(newOrder({ practice: true })));
+    await assertFails(lucia().doc(P('payments/pr1')).set(newPayment({ practice: true })));
+    await assertSucceeds(owner().doc(`cantinas/${CID}`).update({ practice: true }));
+    await assertSucceeds(lucia().doc(P('orders/pr1')).set(newOrder({ practice: true })));
+    await assertSucceeds(lucia().doc(P('payments/pr1')).set(newPayment({ practice: true })));
+    await assertFails(lucia().doc(P('orders/pr2')).set(newOrder({ practice: 'si' })));
+    await assertSucceeds(lucia().doc(P('orders/re1')).set(newOrder())); // lo real se acepta siempre
+  });
+
+  it('un cobro no se modifica ni se borra; solo la caja lo anula', async () => {
+    await assertFails(lucia().doc(P('payments/pay1')).update({ amount: 1 }));
+    await assertFails(lucia().doc(P('payments/pay1')).update({ voidedAt: T + 1, voidedBy: 'lucia' }));
+    await assertFails(owner().doc(P('payments/pay1')).delete());
+    await assertSucceeds(caro().doc(P('payments/pay1')).update({ voidedAt: T + 1, voidedBy: 'caro' }));
+  });
+});
+
+describe('caja: stock, faltantes y resumen del día', () => {
+  const stock = { jornada: '2026-12-05', items: { burger: 40 }, updatedAt: T };
+  const resumen = { jornada: '2026-12-05', vendido: 1000, cobrado: 1000, pedidos: 1, porProducto: [], porPersona: [], updatedAt: T };
+
+  it('la caja carga el stock del día; el equipo lo ve', async () => {
+    await assertFails(lucia().doc(P('stock/2026-12-05')).set(stock));
+    await assertSucceeds(caro().doc(P('stock/2026-12-05')).set(stock));
+    await assertSucceeds(lucia().doc(P('stock/2026-12-05')).get());
+    await assertFails(caro().doc(P('stock/otra-cosa')).set({ ...stock, jornada: 'otra-cosa' }));
+  });
+
+  it('cualquiera avisa un faltante; la caja lo resuelve', async () => {
+    const f = { text: 'Falta hielo', by: 'carla', byName: 'Carla', at: T, resolvedAt: null };
+    await assertSucceeds(carla().doc(P('faltantes/f1')).set(f));
+    await assertFails(carla().doc(P('faltantes/f2')).set({ ...f, by: 'lucia' }));
+    await assertFails(lucia().doc(P('faltantes/f1')).update({ resolvedAt: T + 1, resolvedBy: 'lucia' }));
+    await assertSucceeds(caro().doc(P('faltantes/f1')).update({ resolvedAt: T + 1, resolvedBy: 'caro' }));
+    await assertFails(owner().doc(P('faltantes/f1')).delete());
+  });
+
+  it('los gastos los carga y los ve la caja; se anulan, no se borran', async () => {
+    const g = { jornada: '2026-12-05', concepto: 'Hielo', monto: 3000, deCaja: true, by: 'caro', byName: 'Caro', at: T };
+    await assertFails(lucia().doc(P('gastos/g1')).set({ ...g, by: 'lucia', byName: 'Lucía' }));
+    await assertSucceeds(caro().doc(P('gastos/g1')).set(g));
+    await assertFails(caro().doc(P('gastos/g2')).set({ ...g, by: 'ana' }));
+    await assertFails(caro().doc(P('gastos/g3')).set({ ...g, monto: 0 }));
+    await assertFails(lucia().collection(P('gastos')).get());
+    await assertSucceeds(owner().collection(P('gastos')).get());
+    await assertFails(caro().doc(P('gastos/g1')).update({ monto: 1 }));
+    await assertSucceeds(caro().doc(P('gastos/g1')).update({ voidedAt: T + 1, voidedBy: 'caro' }));
+    await assertFails(owner().doc(P('gastos/g1')).delete());
+  });
+
+  it('el resumen del día lo guarda y lo lee la caja', async () => {
+    await assertFails(lucia().doc(P('resumenes/2026-12-05')).set(resumen));
+    await assertSucceeds(caro().doc(P('resumenes/2026-12-05')).set(resumen));
+    await assertFails(lucia().doc(P('resumenes/2026-12-05')).get());
+    await assertSucceeds(owner().doc(P('resumenes/2026-12-05')).get());
+    await assertFails(caro().doc(P('resumenes/2026-12-06')).set(resumen)); // la fecha tiene que coincidir
+    await assertFails(caro().doc(P('resumenes/2026-12-05')).set({ ...resumen, otraCosa: 'x' }));
+  });
+});
+
+describe('equipo', () => {
+  it('nadie se cambia el permiso a sí mismo', async () => {
+    await assertFails(lucia().doc(P('staff/lucia')).update({ role: 'admin' }));
+    await assertFails(caro().doc(P('staff/caro')).update({ role: 'admin' }));
+    await assertFails(carla().doc(P('staff/nueva')).set({ name: 'X', role: 'admin', letter: 'X', active: true }));
+  });
+
+  it('la organizadora gestiona el equipo y los PIN', async () => {
+    await assertSucceeds(owner().doc(P('staff/nico')).set({ name: 'Nico', role: 'equipo', letter: 'N', active: true }));
+    await assertFails(owner().doc(P('staff/nico2')).set({ name: 'Nico', role: 'mozo', letter: 'N', active: true }));
+    await assertSucceeds(owner().doc(P('staffSecrets/nico')).set({ pin: '4321' }));
+    await assertFails(owner().doc(P('staffSecrets/nico')).set({ pin: '12' }));
+    await assertSucceeds(owner().doc(P('members/dev-lucia')).delete()); // quitarle el acceso a un celular
+  });
+
+  it('registro de cortes: lo escribe el equipo, lo lee la organizadora', async () => {
+    await assertSucceeds(lucia().collection(P('logs')).add({ by: 'lucia', kind: 'offline', at: T, ms: 42000, pending: 2 }));
+    await assertFails(lucia().collection(P('logs')).add({ by: 'lucia', kind: 'offline', at: T, ms: 'mucho' }));
+    await assertFails(lucia().collection(P('logs')).get());
+    await assertSucceeds(owner().collection(P('logs')).get());
+  });
+});
+
+describe('menú público para clientes', () => {
+  const menu = { name: 'Cantina G1', whatsapp: '5491122334455', items: [{ id: 'burger', n: 'Hamburguesa', p: 5500, c: 'Comida', o: false }], updatedAt: T };
+
+  it('lo publica la caja, con el nombre y el WhatsApp de la cantina; el equipo y los de afuera no', async () => {
+    await assertFails(lucia().doc(`publicMenus/${CID}`).set(menu));
+    await assertFails(stranger().doc(`publicMenus/${CID}`).set(menu));
+    await assertSucceeds(caro().doc(`publicMenus/${CID}`).set(menu));
+    await assertFails(caro().doc(`publicMenus/${CID}`).set({ ...menu, whatsapp: 'javascript:alert(1)' }));
+    await assertFails(caro().doc(`publicMenus/${CID}`).set({ ...menu, whatsapp: '5491199999999' })); // otro número
+    await assertFails(caro().doc(`publicMenus/${CID}`).set({ ...menu, name: 'Otra cantina' }));
+    await assertFails(caro().doc('publicMenus/otra-cantina').set(menu));
+  });
+
+  it('cualquiera lo lee con el link (sin login), pero nadie puede listar cantinas', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().doc(`publicMenus/${CID}`).set(menu);
+    });
+    await assertSucceeds(env.unauthenticatedContext().firestore().doc(`publicMenus/${CID}`).get());
+    await assertFails(env.unauthenticatedContext().firestore().collection('publicMenus').get());
+    await assertFails(caro().doc(`publicMenus/${CID}`).delete());
+  });
+});

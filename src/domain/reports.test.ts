@@ -1,0 +1,104 @@
+import { describe, expect, it } from 'vitest';
+import { aggregate, summarizeDay, unpaidOrders, unverifiedPayments } from './reports';
+import type { Gasto, Lugar, Order, Payment } from './types';
+
+const T = Date.parse('2026-12-05T21:00:00-03:00');
+const o = (id: string, by: string, items: Array<[string, number, number]>, extra: Partial<Order> = {}): Order => ({
+  id, jornada: '2026-12-05', code: id, seq: 1, lugar: 'mesa', mesa: 1, cliente: null, note: '', kitchen: true,
+  items: items.map(([name, price, qty]) => ({ pid: name, name, price, qty, cat: 'Comida', station: 'cocina', note: '' })),
+  total: items.reduce((s, [, price, qty]) => s + price * qty, 0),
+  by, byName: by === 'lu' ? 'Lucía' : 'Martina', sentAt: T, done: false, closedAt: null, ...extra,
+});
+const pay = (orderIds: string[], amount: number, method: Payment['method'], by: string, extra: Partial<Payment> = {}): Payment => ({
+  id: orderIds.join() + method + amount, jornada: '2026-12-05', orderIds, label: 'Mesa 1', lugar: 'mesa' as Lugar, amount, method, by,
+  byName: by === 'lu' ? 'Lucía' : 'Martina', at: T, ...extra,
+});
+
+describe('resumen de la jornada', () => {
+  const orders = [
+    o('1', 'lu', [['Hamburguesa', 5500, 2]], { mesa: 5 }),
+    o('2', 'lu', [['Gaseosa', 2000, 1]], { mesa: 5 }),
+    o('3', 'ma', [['Hamburguesa', 5500, 1]], { lugar: 'caja', mesa: null, sentAt: T + 3_600_000 }),
+    o('4', 'ma', [['Pizza', 2500, 4]], { voidedAt: T + 1 }),
+    o('5', 'ma', [['Papas', 3000, 1]], { mesa: 8 }),
+  ];
+  const payments = [
+    pay(['1', '2'], 10000, 'efectivo', 'lu'), // la mesa 5 se pagó en dos partes
+    pay(['1', '2'], 3000, 'transferencia', 'lu'),
+    pay(['3'], 5500, 'mp', 'ma'),
+    pay(['5'], 3000, 'efectivo', 'ma', { voidedAt: T + 2 }), // cobro anulado: la mesa 8 sigue debiendo
+  ];
+  const gasto = (concepto: string, monto: number, deCaja: boolean, extra: Partial<Gasto> = {}): Gasto =>
+    ({ id: concepto, jornada: '2026-12-05', concepto, monto, deCaja, by: 'lu', byName: 'Lucía', at: T, ...extra });
+  const gastos = [gasto('Hielo', 1000, true), gasto('Pan', 3000, false), gasto('Error', 9999, true, { voidedAt: T + 1 })];
+  const practica = o('9', 'lu', [['Pizza', 9000, 1]], { practice: true });
+  const s = summarizeDay('2026-12-05', [...orders, practica], [...payments, pay(['9'], 9000, 'efectivo', 'lu', { practice: true })], gastos);
+
+  it('totales sin anulados; una cuenta pagada en dos partes cuenta una vez', () => {
+    expect(s.pedidos).toBe(4);
+    expect(s.anulados).toBe(1);
+    expect(s.vendido).toBe(21500);
+    expect(s.cobrado).toBe(18500);
+    expect(s.cuentas).toBe(2);
+    expect(s.ticketPromedio).toBe(9250);
+    expect(s.porCobrar).toBe(3000);
+  });
+
+  it('por medio de pago, por lugar y por hora', () => {
+    expect(s.porMedio).toEqual({ efectivo: 10000, transferencia: 3000, mp: 5500 });
+    expect(s.porLugar).toEqual({ mesa: 16000, caja: 5500, retirar: 0 });
+    expect(s.porHora[21]).toBe(16000);
+    expect(s.porHora[22]).toBe(5500);
+  });
+
+  it('rendición: cada uno rinde lo que cobró', () => {
+    expect(s.porPersona.find((p) => p.staffId === 'lu')).toMatchObject({ pedidos: 2, vendido: 13000, efectivo: 10000, transferencia: 3000 });
+    expect(s.porPersona.find((p) => p.staffId === 'ma')).toMatchObject({ pedidos: 2, vendido: 8500, mp: 5500, efectivo: 0 });
+  });
+
+  it('gastos y ganancia real (sin anulados); lo de práctica no cuenta', () => {
+    expect(s.gastos).toBe(4000);
+    expect(s.gastosCaja).toBe(1000);
+    expect(s.ganancia).toBe(14500);
+    expect(s.pedidos).toBe(4); // el pedido de práctica no está
+  });
+
+  it('en modo práctica se resume solo lo de práctica', () => {
+    const p = summarizeDay('2026-12-05', [...orders, practica], [...payments, pay(['9'], 9000, 'efectivo', 'lu', { practice: true })], gastos, true);
+    expect(p.pedidos).toBe(1);
+    expect(p.cobrado).toBe(9000);
+    expect(p.gastos).toBe(0);
+    expect(unverifiedPayments([...payments, pay(['9'], 9000, 'mp', 'lu', { practice: true })], true).map((x) => x.amount)).toEqual([9000]);
+  });
+
+  it('transferencias y MP sin verificar', () => {
+    const list = unverifiedPayments([...payments, pay(['x'], 100, 'mp', 'lu', { verifiedAt: T })]);
+    expect(list.map((p) => [p.method, p.amount])).toEqual([['transferencia', 3000], ['mp', 5500]]);
+  });
+
+  it('productos más vendidos primero y lo vendido por mesa', () => {
+    expect(s.porProducto[0]).toEqual({ pid: 'Hamburguesa', name: 'Hamburguesa', qty: 3, total: 16500 });
+    expect(s.porProducto.find((p) => p.name === 'Pizza')).toBeUndefined();
+    expect(s.porMesa).toEqual([{ mesa: 5, pedidos: 2, total: 13000 }, { mesa: 8, pedidos: 1, total: 3000 }]);
+  });
+
+  it('lista lo que falta cobrar', () => {
+    expect(unpaidOrders(orders, payments).map((x) => [x.order.id, x.falta])).toEqual([['5', 3000]]);
+  });
+});
+
+describe('semana / temporada', () => {
+  const day = (jornada: string, vendido: number, pid: string, qty: number) =>
+    ({ ...summarizeDay(jornada, [], []), vendido, cobrado: vendido, gastos: 500, ganancia: vendido - 500, cuentas: 1, porProducto: [{ pid, name: pid, qty, total: vendido }] });
+
+  it('suma jornadas, combina productos y ordena los días', () => {
+    const r = aggregate([day('2026-12-06', 1000, 'pan', 2), day('2026-12-05', 3000, 'pan', 5), day('2026-12-07', 500, 'agua', 1)]);
+    expect(r.dias.map((d) => d.jornada)).toEqual(['2026-12-05', '2026-12-06', '2026-12-07']);
+    expect(r.vendido).toBe(4500);
+    expect(r.cuentas).toBe(3);
+    expect(r.ticketPromedio).toBe(1500);
+    expect(r.gastos).toBe(1500);
+    expect(r.ganancia).toBe(3000);
+    expect(r.porProducto).toEqual([{ pid: 'pan', name: 'pan', qty: 7, total: 4000 }, { pid: 'agua', name: 'agua', qty: 1, total: 500 }]);
+  });
+});
