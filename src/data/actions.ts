@@ -135,6 +135,13 @@ export async function findOwnedCantinas(uid: string) {
   }
 }
 
+/** Si esta cuenta de Google está habilitada para crear cantinas (lista cargada en la consola de Firebase). */
+export async function canCreateCantinas(user: User): Promise<boolean> {
+  if (!user.email) return false;
+  const snap = await confirmed(getDoc(doc(db, 'creators', user.email))).catch(() => null);
+  return !!snap?.exists();
+}
+
 /** Si este dispositivo ya estaba unido a la cantina, devuelve su sesión. */
 export async function existingSession(cid: string, uid: string): Promise<Session | null> {
   const snap = await getDoc(ref(cid, 'members', uid)).catch(() => null);

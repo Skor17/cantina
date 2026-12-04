@@ -4,7 +4,8 @@ App para cantinas que juntan plata para el viaje de egresados (hecha para el via
 cualquier grupo y para los años que vienen): mesas, cocina, caja, pedidos por WhatsApp, stock, gastos y
 reportes. Se usa desde el celular, varias personas a la vez, y **sigue funcionando si se corta la señal**.
 
-- **App:** _(se completa al publicarla)_
+- **App:** https://cantina-del-poli.web.app
+- **Consola de Firebase:** https://console.firebase.google.com/project/cantina-del-poli/overview
 - **Cómo se usa** (para la organizadora y el equipo): [GUIA.md](GUIA.md)
 
 ## Qué hace
@@ -61,6 +62,9 @@ Revisada a fondo el 3/12/2026 (reglas atacadas contra el emulador). Cómo quedó
 - **Cada persona entra con su propio link + PIN** (las organizadoras, con Google). Un link sirve solo para su
   persona: alguien del grupo no puede probar PINs de otro (con el link grupal anterior, un script adivinaba el
   PIN de la caja en segundos). La lista del equipo la ve solo quien ya entró.
+- **Solo las cuentas habilitadas crean cantinas** (ver "Habilitar a una organizadora" más abajo). Cualquiera
+  puede abrir la página, pero sin estar habilitada no puede crear nada, y para entrar a una cantina necesita su
+  link personal + PIN.
 - **Lo de práctica** solo se puede cargar con el modo práctica prendido (no se pueden "esconder" ventas reales).
 - **Menú público** (`publicMenus/`): nombre, WhatsApp, productos y precios, nada más. El nombre y el WhatsApp
   tienen que ser los de la cantina (la caja no puede poner otro número). Los pedidos que llegan por WhatsApp se
@@ -76,10 +80,6 @@ Revisada a fondo el 3/12/2026 (reglas atacadas contra el emulador). Cómo quedó
 
 Decidido no hacer (por ahora), con lo que habría que hacer si hiciera falta:
 
-- **Cualquier cuenta de Google puede crear una cantina.** Restringirlo obliga a habilitar a mano a cada
-  organizadora nueva, y la idea es que cada grupo la use solo. Si alguien abusa: borrar esa cantina desde la
-  consola de Firebase y agregar una lista de emails habilitados (colección `creators` + una condición en
-  `allow create` de `cantinas`).
 - **La caja puede marcar como "llegó" una transferencia que cobró ella misma**: así trabajan (la que cobra por MP
   es la que mira la app de MP). Queda registrado quién la verificó.
 - **App Check** (frena scripts que gastan la cuota gratis desde afuera de la app): agrega pasos en la consola;
@@ -132,10 +132,25 @@ npm run publicar       # compila y sube la app, las reglas y los índices
 
 Los celulares muestran "Hay una versión nueva → Actualizar" (la app nunca se recarga sola en medio de un pedido).
 
+### Habilitar a una organizadora para crear su cantina
+
+La app está cerrada: solo las cuentas de Google de una lista pueden crear cantinas (así otros grupos o gente
+ajena no la usan sin permiso, y no se gasta el límite gratis). Para habilitar a alguien:
+
+1. Abrir la base de datos: https://console.firebase.google.com/project/cantina-del-poli/firestore/databases/-default-/data
+2. En la colección **creators** → **Agregar documento**. Si todavía no existe, **Iniciar colección** con el id
+   `creators`.
+3. **ID del documento**: el email de Google de la persona, exacto (por ejemplo `sofia.perez@gmail.com`).
+4. Un campo cualquiera para poder guardar, por ejemplo `nota` (texto) = `Grupo 2, verano 2027`. Guardar.
+
+Para sacarle el permiso, borrar ese documento (las cantinas que ya creó siguen andando). Las organizadoras que
+se suman a una cantina que ya existe (Más › Equipo › Organizadora) no necesitan estar en la lista.
+
 ### Desde cero, en otro proyecto de Firebase
 
 1. Crear el proyecto en <https://console.firebase.google.com> (plan gratis, Spark).
-2. **Firestore Database** → crear base de datos, región `southamerica-east1` (San Pablo), modo producción.
+2. **Firestore Database** → crear base de datos en modo producción (este proyecto quedó en `nam5`; la región casi
+   no importa porque la app trabaja primero en el celular).
 3. **Authentication** → Comenzar → habilitar **Anónimo** y **Google**.
 4. **Configuración del proyecto → Tus apps → Web**: registrar la app y copiar los datos a `.env.production`
    (ver `.env.example`). Como `authDomain` usar `<id-del-proyecto>.web.app` (el mismo dominio de la app: así el

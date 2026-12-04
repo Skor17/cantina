@@ -37,13 +37,25 @@ async function pickPuesto(page: Page, puesto: 'Mozo/a' | 'Cocina' | 'Caja') {
   await expect(ayuda).toHaveCount(0);
 }
 
-/** La organizadora entra con Google (ventana simulada del emulador) y crea la cantina con la carta de ejemplo. */
-async function createCantina(browser: Browser, email: string, displayName: string, cantina: string): Promise<Page> {
-  const admin = await newDevice(browser, TABLET);
-  await admin.goto('/');
-  await expect(admin.getByRole('button', { name: /Soy organizadora/ })).toBeVisible();
-  const popupPromise = admin.waitForEvent('popup');
-  await admin.getByRole('button', { name: /Soy organizadora/ }).click();
+/**
+ * Habilita una cuenta para crear cantinas (en producción se hace en la consola de Firebase). El emulador acepta
+ * escrituras de administrador con este encabezado, salteando las reglas.
+ */
+async function enableCreator(email: string) {
+  const url = `http://127.0.0.1:8080/v1/projects/demo-cantina/databases/(default)/documents/creators/${encodeURIComponent(email)}`;
+  const res = await fetch(url, {
+    method: 'PATCH',
+    headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: { addedAt: { integerValue: String(Date.now()) } } }),
+  });
+  expect(res.ok).toBe(true);
+}
+
+/** Entra con Google en la ventana simulada del emulador. */
+async function googleLogin(page: Page, email: string, displayName: string) {
+  await expect(page.getByRole('button', { name: /Soy organizadora/ })).toBeVisible();
+  const popupPromise = page.waitForEvent('popup');
+  await page.getByRole('button', { name: /Soy organizadora/ }).click();
   const popup = await popupPromise;
   // a veces el primer clic llega antes de que cargue el JS de la ventana
   await popup.waitForLoadState('load');
@@ -55,6 +67,14 @@ async function createCantina(browser: Browser, email: string, displayName: strin
   await emailInput.fill(email);
   await popup.locator('#display-name-input').fill(displayName);
   await popup.locator('#sign-in').click();
+}
+
+/** La organizadora (habilitada) entra con Google y crea la cantina con la carta de ejemplo. */
+async function createCantina(browser: Browser, email: string, displayName: string, cantina: string): Promise<Page> {
+  await enableCreator(email);
+  const admin = await newDevice(browser, TABLET);
+  await admin.goto('/');
+  await googleLogin(admin, email, displayName);
 
   await expect(admin.getByRole('heading', { name: 'Crear la cantina' })).toBeVisible();
   await admin.getByLabel('Nombre de la cantina').fill(cantina);
@@ -464,4 +484,15 @@ test('carta fácil de cambiar, menú para clientes, pedido por WhatsApp y modo p
   await expect(main).toContainText('Mesas y pedidos sin cobrar (1)');
   await expect(main).not.toContainText('por verificar');
   await expect(main).not.toContainText('$2.200');
+});
+
+test('una cuenta de Google no habilitada no puede crear una cantina', async ({ browser }) => {
+  const page = await newDevice(browser);
+  await page.goto('/');
+  await googleLogin(page, 'ajena@gmail.com', 'Alguien Ajeno');
+  await expect(page.locator('main')).toContainText('Tu cuenta (ajena@gmail.com) no está habilitada para crear una cantina');
+  await expect(page.getByRole('heading', { name: 'Crear la cantina' })).toHaveCount(0);
+  await shot(page, '15-cuenta-no-habilitada');
+  await page.getByRole('button', { name: 'Usar otra cuenta' }).click();
+  await expect(page.getByRole('button', { name: /Soy organizadora/ })).toBeVisible();
 });

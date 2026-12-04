@@ -49,12 +49,22 @@ service cloud.firestore {
         || (incoming().practice == true && get(cantinaDoc(cid)).data.get('practice', false) == true);
     }
 
+    // Quién puede crear cantinas nuevas: las cuentas de Google habilitadas (un documento por email, se cargan
+    // en la consola de Firebase). Cada una solo puede ver si está habilitada ella misma.
+    function canCreateCantinas() {
+      return isGoogle() && exists(/databases/$(database)/documents/creators/$(request.auth.token.email));
+    }
+    match /creators/{email} {
+      allow get: if isGoogle() && request.auth.token.email == email;
+      allow list, write: if false;
+    }
+
     match /cantinas/{cid} {
       // el nombre se muestra en la pantalla de invitación, antes de unirse (no tiene datos sensibles)
       allow get: if signedIn();
       // una organizadora busca sus cantinas al entrar con Google desde otro celular
       allow list: if isGoogle() && resource.data.ownerUid == request.auth.uid;
-      allow create: if isGoogle()
+      allow create: if canCreateCantinas()
         && incoming().keys().hasOnly(['name', 'ownerUid', 'goal', 'alias', 'kitchenScreen', 'whatsapp', 'practice', 'createdAt'])
         && incoming().ownerUid == request.auth.uid
         && isName(incoming().name, 60) && isNum(incoming().goal) && incoming().goal >= 0

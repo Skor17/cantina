@@ -66,6 +66,8 @@ async function seed() {
     await db.doc(P('products/burger')).set(product);
     await db.doc(P('orders/o1')).set(newOrder({ code: 'L-1', seq: 1 }));
     await db.doc(P('payments/pay1')).set(newPayment());
+    // cuentas habilitadas para crear cantinas (se cargan en la consola)
+    await db.doc('creators/sofi@gmail.com').set({ addedAt: T });
   });
 }
 
@@ -190,6 +192,16 @@ describe('unirse con el link', () => {
   it('solo con Google se crea una cantina, y a nombre propio', async () => {
     await assertFails(anon('dev-new').doc('cantinas/c3').set({ name: 'X', ownerUid: 'dev-new', goal: 0, alias: '', createdAt: T }));
     await assertFails(google('uid-sofi', 'sofi@gmail.com').doc('cantinas/c3').set({ name: 'X', ownerUid: 'owner', goal: 0, alias: '', createdAt: T }));
+  });
+
+  it('solo las cuentas habilitadas crean cantinas, y nadie se habilita solo', async () => {
+    const nueva = { name: 'Otra', ownerUid: 'uid-x', goal: 0, alias: '', createdAt: T };
+    await assertFails(google('uid-x', 'ajena@gmail.com').doc('cantinas/c4').set(nueva)); // no está en la lista
+    await assertFails(google('uid-x', 'ajena@gmail.com').doc('creators/ajena@gmail.com').set({ addedAt: T }));
+    await assertFails(owner().doc('creators/ajena@gmail.com').set({ addedAt: T })); // ni una organizadora desde la app
+    await assertSucceeds(google('uid-sofi', 'sofi@gmail.com').doc('creators/sofi@gmail.com').get()); // ve si está habilitada
+    await assertFails(google('uid-x', 'ajena@gmail.com').doc('creators/sofi@gmail.com').get()); // pero no la lista ajena
+    await assertFails(google('uid-sofi', 'sofi@gmail.com').collection('creators').get());
   });
 });
 

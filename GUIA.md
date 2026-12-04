@@ -1,6 +1,6 @@
 # Guía de la app de la cantina
 
-**Link de la app:** _(se completa al publicarla)_
+**Link de la app:** https://cantina-del-poli.web.app
 
 Todo se hace desde el celular. Si en algún momento no sabés qué hacer, tocá **tu nombre** (arriba a la
 derecha) → **❓ Cómo se usa**.
@@ -9,7 +9,8 @@ derecha) → **❓ Cómo se usa**.
 
 ## 1. Antes de empezar (la organizadora, una sola vez, en casa y con señal)
 
-1. Abrí el link de la app y tocá **Soy organizadora**. Entrá con tu cuenta de Google.
+1. Abrí el link de la app y tocá **Soy organizadora**. Entrá con tu cuenta de Google. Tu email tiene que estar
+   habilitado para crear cantinas: si dice que no lo está, pedile a quien administra la app que lo agregue.
 2. Escribí el nombre de la cantina (por ejemplo, "Cantina 6° — Grupo 1") y tu nombre. Dejá marcado
    **Empezar con la carta de ejemplo**: ya trae los productos y precios de la temporada pasada.
 3. Elegí **Caja**.

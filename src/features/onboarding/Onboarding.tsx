@@ -1,11 +1,11 @@
 // Entrada a la app: crear una cantina (organizadora con Google), unirse con el link personal
 // (equipo: elegir nombre + PIN) y el aviso de acceso quitado.
-import type { User } from 'firebase/auth';
+import { signOut, type User } from 'firebase/auth';
 import { doc, getDocFromServer } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
 import { norm } from '../../domain/categories';
 import type { Cantina, Staff } from '../../domain/types';
-import { ActionError, createCantina, existingSession, findOwnedCantinas, joinCantina, signInWithGoogle } from '../../data/actions';
+import { ActionError, canCreateCantinas, createCantina, existingSession, findOwnedCantinas, joinCantina, signInWithGoogle } from '../../data/actions';
 import { toCantina, toStaff } from '../../data/converters';
 import { auth, db } from '../../data/firebase';
 import { findInviteInText, type Invite, type Session } from '../../data/session';
@@ -43,7 +43,8 @@ export function Welcome({
   onInvite: (invite: Invite) => void;
   resumeUser?: User;
 }) {
-  const [step, setStep] = useState<'start' | 'busy' | 'pick' | 'create'>('start');
+  const [step, setStep] = useState<'start' | 'busy' | 'pick' | 'create' | 'blocked'>('start');
+  const [allowed, setAllowed] = useState(false);
   const [pasted, setPasted] = useState('');
   const [user, setUser] = useState<User | null>(null);
   const [cantinas, setCantinas] = useState<Cantina[]>([]);
@@ -61,14 +62,16 @@ export function Welcome({
     try {
       const u = already ?? (auth.currentUser && !auth.currentUser.isAnonymous ? auth.currentUser : await signInWithGoogle({ kind: 'organizer' }));
       setUser(u);
-      const list = await findOwnedCantinas(u.uid);
+      const [list, canCreate] = await Promise.all([findOwnedCantinas(u.uid), canCreateCantinas(u)]);
+      setAllowed(canCreate);
       if (list.length === 1) {
         await enter(u, list[0]!);
         setStep('start');
         return;
       }
       setCantinas(list);
-      setStep(list.length ? 'pick' : 'create');
+      // sin cantinas propias y sin permiso para crear: la app está cerrada a las cuentas habilitadas
+      setStep(list.length ? 'pick' : canCreate ? 'create' : 'blocked');
     } catch (e) {
       if (!cancelled(e)) setError(errorText(e));
       setStep('start');
@@ -114,8 +117,28 @@ export function Welcome({
               {c.name}
             </Btn>
           ))}
-          <Btn variant="gray" onClick={() => setStep('create')}>
-            Crear otra cantina
+          {allowed && (
+            <Btn variant="gray" onClick={() => setStep('create')}>
+              Crear otra cantina
+            </Btn>
+          )}
+        </div>
+      ) : step === 'blocked' && user ? (
+        <div className="rounded-2xl border-2 border-warn bg-orange-50 p-4">
+          <p className="font-semibold">Tu cuenta ({user.email}) no está habilitada para crear una cantina.</p>
+          <p className="mt-1 text-sm">
+            Si sos del equipo, entrá con el link que te mandó la organizadora. Si vas a organizar una cantina, pedile a quien administra la app que habilite tu email.
+          </p>
+          <Btn
+            variant="ghost"
+            className="mt-3 w-full"
+            onClick={() => {
+              void signOut(auth);
+              setUser(null);
+              setStep('start');
+            }}
+          >
+            Usar otra cuenta
           </Btn>
         </div>
       ) : (
