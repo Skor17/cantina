@@ -1,16 +1,25 @@
 // Vender en la caja. Dos formas:
 // - Paga ahora: venta directa (una botella de agua, una gaseosa). Se cobra en el momento y no es de ninguna mesa.
-// - Para retirar: pedido a nombre de alguien (por WhatsApp o en persona); se paga al retirarlo (o antes, si
-//   transfirió). Si lleva comida, va a cocina y desde acá se le avisa por WhatsApp cuando está listo.
+// - Encargue / para retirar: pedido a nombre de alguien (por WhatsApp o en persona), para ahora o para otro
+//   momento; se paga al encargarlo, al retirarlo o queda a cuenta. Si lleva comida, va a cocina y desde acá se
+//   le avisa por WhatsApp cuando está listo. Los encargues sin cobrar de otros días siguen en la lista.
+// Además, "Ingreso extra": plata que no es de la carta (la recaudación de la pileta, por ejemplo), que también
+// entra solo por la caja.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { hhmm } from '../../domain/jornada';
 import { money } from '../../domain/money';
 import { findPedidoInText } from '../../domain/pedidoLink';
 import { addToCart, cartToItems, itemsTotal, needsKitchen, orderStatus, qtyByProduct, type CartLine } from '../../domain/orders';
+import { buildOrder } from '../../domain/orders';
 import { changeFor } from '../../domain/payments';
 import { tabKeyOf } from '../../domain/tabs';
+import { EXTRA_CAT, EXTRA_CONCEPTS } from '../../domain/template';
 import type { Order } from '../../domain/types';
 import { cajaSale, markDelivered, type PaymentPart } from '../../data/actions';
+import { formatJornada } from '../../domain/jornada';
+import { parseMoney } from '../../domain/money';
+import { nextSeq } from '../../domain/orders';
+import { readJSON, writeJSON } from '../../lib/storage';
 import { useCantina } from '../../data/store';
 import { now } from '../../lib/clock';
 import { notify } from '../../lib/notify';
@@ -32,6 +41,8 @@ export function Venta() {
   const [openTab, setOpenTab] = useState<string | null>(null);
   const [composer, setComposer] = useState<Dest | null>(null);
   const [pasting, setPasting] = useState(false);
+  const [para, setPara] = useState('');
+  const [extra, setExtra] = useState(false);
   const build = useSendOrder();
   const cartRef = useRef(cart);
   cartRef.current = cart;
@@ -72,6 +83,7 @@ export function Venta() {
   function reset() {
     setCart([]);
     setName('');
+    setPara('');
     setMode('ahora');
     setOpen(false);
     // arriba está la lista "Para retirar": que quede a la vista para la próxima venta
@@ -95,17 +107,24 @@ export function Venta() {
     // mismo nombre = misma cuenta: si son dos personas distintas, que se distingan
     const key = tabKeyOf({ id: '', lugar: 'retirar', mesa: null, cliente: who });
     if (tabs.some((t) => t.key === key) && !confirm(`Ya hay un pedido sin cobrar a nombre de ${who}. Se van a cobrar juntos. ¿Es la misma persona? (Si no, tocá Cancelar y agregale la inicial del apellido.)`)) return;
-    if (build(cart, 'retirar', null, who, '')) reset();
+    const note = para.trim() ? `Para: ${para.trim()}` : '';
+    if (build(cart, 'retirar', null, who, note)) reset();
   }
 
   return (
     <div className="pb-28">
       <ParaRetirar onCobrar={setOpenTab} />
-      {cantina?.whatsapp && (
-        <Btn variant="ghost" className="mb-3 w-full" onClick={() => setPasting(true)}>
-          📋 Pegar pedido de WhatsApp
+      <div className="mb-3 grid grid-cols-2 gap-2">
+        <Btn variant="ghost" onClick={() => setExtra(true)}>
+          🏊 Ingreso extra (pileta…)
         </Btn>
-      )}
+        {cantina?.whatsapp && (
+          <Btn variant="ghost" onClick={() => setPasting(true)}>
+            📋 Pegar pedido de WhatsApp
+          </Btn>
+        )}
+      </div>
+      {extra && <ExtraSheet onClose={() => setExtra(false)} />}
       <PasteSheet open={pasting} onClose={() => setPasting(false)} />
       <MenuPicker id="venta" qty={qtyByProduct(cart)} onAdd={(p) => setCart((c) => addToCart(c, p.id))} stickyTop="top-[3.6rem]" />
       {count > 0 && (
@@ -125,7 +144,7 @@ export function Venta() {
           {(
             [
               ['ahora', '💵 Paga ahora'],
-              ['retirar', '📲 Para retirar'],
+              ['retirar', '📦 Encargue / retirar'],
             ] as const
           ).map(([m, label]) => (
             <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => setMode(m)} className={`rounded-xl py-3 font-bold ${mode === m ? 'bg-ink text-white' : 'text-mut'}`}>
@@ -143,13 +162,23 @@ export function Venta() {
             className={inputClass + ' mt-3'}
           />
         )}
+        {mode === 'retirar' && (
+          <input
+            value={para}
+            maxLength={80}
+            onChange={(e) => setPara(e.target.value)}
+            placeholder="¿Para cuándo? y teléfono (ej: sábado 20 hs · 343 501 8450)"
+            aria-label="Para cuándo es el encargue"
+            className={inputClass + ' mt-2'}
+          />
+        )}
         <div className="mt-4">
           {mode === 'ahora' ? (
-            items.length > 0 && <PayPanel key={total} amount={total} confirmLabel={`Cobrar ${money(total)}`} onConfirm={chargeNow} />
+            items.length > 0 && <PayPanel key={total} amount={total} confirmLabel={`Cobrar ${money(total)}`} onConfirm={chargeNow} defaultDeudor={name} />
           ) : (
             <>
               <p className="mb-3 text-sm text-mut">
-                Queda en la lista de arriba{kitchen ? ' y va a cocina' : ''}. Se cobra cuando lo retiran (o antes, si ya transfirió: tocá "Cobrar" en la lista).
+                Queda en la lista de arriba{kitchen ? ' y va a cocina' : ''}. Se cobra cuando lo retiran, o antes si ya pagó (tocá "Cobrar" en la lista). También puede quedar a cuenta.
               </p>
               <Btn big disabled={!items.length || !name.trim()} onClick={saveForPickup}>
                 Guardar pedido para retirar · {money(total)}
@@ -182,12 +211,12 @@ export function pendingPickups(orders: Order[]): Order[] {
 }
 
 function ParaRetirar({ onCobrar }: { onCobrar: (tabKey: string) => void }) {
-  const { session, orders, cantina } = useCantina();
-  const pending = pendingPickups(orders);
+  const { session, orders, olderPickups, cantina } = useCantina();
+  const pending = [...olderPickups, ...pendingPickups(orders)];
   if (!pending.length) return null;
   return (
     <section className="mb-3 rounded-2xl border-2 border-line bg-white p-2">
-      <h2 className="px-1 text-sm font-bold tracking-wide text-mut uppercase">Para retirar ({pending.length})</h2>
+      <h2 className="px-1 text-sm font-bold tracking-wide text-mut uppercase">Encargues y para retirar ({pending.length})</h2>
       {pending.map((o) => {
         const st = orderStatus(o);
         const unpaid = o.closedAt === null;
@@ -198,7 +227,9 @@ function ParaRetirar({ onCobrar }: { onCobrar: (tabKey: string) => void }) {
               <div className="text-sm text-mut">
                 {o.items.map((i) => `${i.qty}× ${i.name}`).join(', ')} · {money(o.total)} ·{' '}
                 {unpaid ? <b className="text-brand">paga al retirar</b> : <span className="text-ok">pagado</span>}
+                {olderPickups.includes(o) ? ` · encargado el ${formatJornada(o.jornada)}` : ''}
               </div>
+              {o.note && <div className="text-sm font-semibold">📝 {o.note}</div>}
             </div>
             {(st === 'nuevo' || st === 'preparando') && <span className="rounded-full bg-orange-100 px-3 py-1 text-sm font-bold text-orange-800">🔥 en cocina</span>}
             {st === 'listo' && (
@@ -250,6 +281,47 @@ function PasteSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
       <Btn big className="mt-3" disabled={!found || otherCantina} onClick={load}>
         {found && !otherCantina ? `Cargar el pedido de ${found.pedido.name || 'WhatsApp'}` : 'Cargar el pedido'}
       </Btn>
+    </Sheet>
+  );
+}
+
+/**
+ * Ingreso extra: plata que no es de la carta (pileta, alquiler, donación…). Se guarda como una venta en la caja
+ * con un solo renglón (categoría "Ingresos extra"), así entra en la caja del día, en el cierre y en los reportes.
+ */
+function ExtraSheet({ onClose }: { onClose: () => void }) {
+  const { session, me, cantina, orders, jornada } = useCantina();
+  const [concepto, setConcepto] = useState('Pileta');
+  const [monto, setMonto] = useState('');
+  const n = parseMoney(monto) ?? 0;
+
+  function save(parts: PaymentPart[]) {
+    if (!me || !concepto.trim() || n <= 0) return;
+    const seqKey = `cantina-seq-${session.cid}-${jornada}-${me.id}`;
+    const seq = nextSeq(orders, me.id, jornada, readJSON<number>(seqKey, 0));
+    writeJSON(seqKey, seq);
+    const order = buildOrder({
+      jornada, staff: me, seq, lugar: 'caja', mesa: null, cliente: null, note: '', now: now(), practice: cantina?.practice === true,
+      items: [{ pid: 'extra', name: concepto.trim().slice(0, 60), price: n, qty: 1, cat: EXTRA_CAT, station: 'directo', note: '' }],
+    });
+    cajaSale(session.cid, order, parts, me);
+    notify(`✔ Ingreso extra: ${concepto.trim()} ${money(n)}`, 'ok');
+    onClose();
+  }
+
+  return (
+    <Sheet open onClose={onClose} title="Ingreso extra">
+      <p className="mb-2 text-sm text-mut">Plata que entra a la caja y no es de la carta: la recaudación de la pileta, por ejemplo. Cuenta en la caja del día y en los reportes.</p>
+      <div className="mb-2 flex flex-wrap gap-2">
+        {EXTRA_CONCEPTS.map((c) => (
+          <button key={c} type="button" onClick={() => setConcepto(c)} className={`rounded-full border-2 px-3 py-2 text-sm font-semibold ${concepto === c ? 'border-ink bg-ink text-white' : 'border-line bg-white'}`}>
+            {c}
+          </button>
+        ))}
+      </div>
+      <input className={inputClass} value={concepto} maxLength={60} onChange={(e) => setConcepto(e.target.value)} placeholder="Concepto (ej: Pileta turno tarde)" aria-label="Concepto" />
+      <input className={inputClass + ' mt-2'} inputMode="numeric" value={monto} onChange={(e) => setMonto(e.target.value.replace(/\D/g, '').slice(0, 9))} placeholder="Monto total $" aria-label="Monto" />
+      <div className="mt-3">{n > 0 && concepto.trim() && <PayPanel key={n} amount={n} confirmLabel={`Guardar ingreso de ${money(n)}`} onConfirm={save} />}</div>
     </Sheet>
   );
 }

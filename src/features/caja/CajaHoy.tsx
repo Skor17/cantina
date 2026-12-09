@@ -4,7 +4,8 @@ import { useMemo, useState } from 'react';
 import { formatJornada, hhmm } from '../../domain/jornada';
 import { money, parseMoney } from '../../domain/money';
 import { METHOD_LABEL } from '../../domain/payments';
-import { summarizeDay, unverifiedPayments } from '../../domain/reports';
+import { controlDiff, summarizeDay, unverifiedPayments } from '../../domain/reports';
+import type { Payment } from '../../domain/types';
 import { addGasto, saveResumen, verifyPayment, voidGasto, voidPayment } from '../../data/actions';
 import { useCantina } from '../../data/store';
 import { now } from '../../lib/clock';
@@ -23,7 +24,7 @@ export function Stat({ label, value, tone = '' }: { label: string; value: string
 }
 
 export function CajaHoy() {
-  const { session, me, cantina, staff, orders, payments, gastos, tabs, jornada } = useCantina();
+  const { session, me, cantina, staff, orders, payments, gastos, tabs, jornada, debts } = useCantina();
   const nameOf = (id: string, fallback: string) => staff.find((x) => x.id === id)?.name ?? fallback;
   const practice = cantina?.practice === true;
   const s = useMemo(() => summarizeDay(jornada, orders, payments, gastos, practice), [jornada, orders, payments, gastos, practice]);
@@ -31,6 +32,15 @@ export function CajaHoy() {
   const [closing, setClosing] = useState(false);
   const [addingGasto, setAddingGasto] = useState(false);
   const [busy, setBusy] = useState(false);
+  const diff = controlDiff(s);
+
+  function anular(p: Payment) {
+    if (!me) return;
+    if (p.method === 'cuenta' && debts.some((d) => d.origin.id === p.id && d.cobros.length > 0))
+      return notify('Esta cuenta ya tiene pagos. Primero anulá esos pagos (dicen "Deuda · …").', 'warn');
+    const what = p.method === 'cuenta' ? `lo anotado a cuenta de ${p.deudor ?? p.label}` : `el cobro de ${money(p.amount)} (${p.label})`;
+    if (confirm(`¿Anular ${what}? Por ejemplo, si se devolvió la plata o se cargó mal.`)) voidPayment(session.cid, p.id, me.id);
+  }
 
   async function excel() {
     setBusy(true);
@@ -52,6 +62,8 @@ export function CajaHoy() {
         <div className="text-4xl font-extrabold text-ok">{money(s.cobrado)}</div>
         <div className="mt-1 text-sm text-mut">
           {plural(s.cuentas, 'cuenta', 'cuentas')} · promedio {money(s.ticketPromedio)}
+          {s.cobrosDeuda > 0 && <> · {money(s.cobrosDeuda)} de deudas</>}
+          {s.extras > 0 && <> · {money(s.extras)} pileta y otros</>}
           {s.gastos > 0 && (
             <>
               {' · '}gastos {money(s.gastos)} · <b className="text-ink">ganancia {money(s.ganancia)}</b>
@@ -60,10 +72,19 @@ export function CajaHoy() {
         </div>
       </div>
 
-      <div className="mt-2 grid grid-cols-3 gap-2">
+      <div className={`mt-2 grid gap-2 ${s.porMedio.mp ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}>
         <Stat label="efectivo" value={money(s.porMedio.efectivo)} />
         <Stat label="transferencia" value={money(s.porMedio.transferencia)} />
-        <Stat label="Mercado Pago" value={money(s.porMedio.mp)} />
+        {s.porMedio.mp > 0 && <Stat label="Mercado Pago" value={money(s.porMedio.mp)} />}
+        <Stat label="a cuenta (anotado)" value={money(s.porMedio.cuenta)} tone="text-warn" />
+      </div>
+
+      <div className={`mt-2 rounded-2xl p-3 text-sm ${diff === 0 ? 'bg-green-50' : 'bg-orange-50'}`}>
+        <b className={diff === 0 ? 'text-ok' : 'text-warn'}>{diff === 0 ? '✔ Control: lo vendido coincide con la plata' : `⚠ Control: no coincide por ${money(Math.abs(diff))}`}</b>
+        <p className="mt-1 text-mut">
+          Vendido {money(s.vendido)} = cobrado {money(s.cobrado - s.cobrosDeuda)} + anotado a cuenta {money(s.porMedio.cuenta)} + sin cobrar {money(s.porCobrar)}
+          {diff !== 0 && <> · Puede ser un cobro de más o de menos: revisá las mesas y los cobros de abajo.</>}
+        </p>
       </div>
 
       {pendientes.length > 0 && (
@@ -94,7 +115,8 @@ export function CajaHoy() {
           {tabs.map((t) => (
             <div key={t.key} className="flex justify-between border-b border-line p-3 last:border-0">
               <span>
-                <b>{t.label}</b> <span className="text-sm text-mut">· {t.waiters.map((w) => w.name).join(', ')}</span>
+                <b>{t.label}</b> {t.billAt ? <span className="rounded-full bg-orange-100 px-2 text-xs font-bold text-warn">🧾 pidió la cuenta</span> : null}{' '}
+                <span className="text-sm text-mut">· {t.waiters.map((w) => w.name).join(', ')}</span>
               </span>
               <b className="text-brand">{money(t.remaining)}</b>
             </div>
@@ -134,7 +156,8 @@ export function CajaHoy() {
               <tr>
                 <th className="p-2">Persona</th>
                 <th className="p-2 text-right">Efectivo a rendir</th>
-                <th className="p-2 text-right">Transf. + MP</th>
+                <th className="p-2 text-right">Transf.</th>
+                <th className="p-2 text-right">A cuenta</th>
                 <th className="p-2 text-right">Vendió</th>
               </tr>
             </thead>
@@ -144,6 +167,7 @@ export function CajaHoy() {
                   <td className="p-2 font-semibold">{nameOf(p.staffId, p.name)}</td>
                   <td className="p-2 text-right font-bold">{money(p.efectivo)}</td>
                   <td className="p-2 text-right">{money(p.transferencia + p.mp)}</td>
+                  <td className="p-2 text-right">{money(p.cuenta)}</td>
                   <td className="p-2 text-right text-mut">{money(p.vendido)}</td>
                 </tr>
               ))}
@@ -183,17 +207,14 @@ export function CajaHoy() {
             .map((p) => (
               <div key={p.id} className={`flex items-center gap-2 border-b border-line p-2 last:border-0 ${p.voidedAt ? 'opacity-50' : ''}`}>
                 <span className="flex-1 text-sm">
-                  {hhmm(p.at)} · <b>{p.label}</b> · {METHOD_LABEL[p.method]} · {p.byName}
+                  {hhmm(p.at)} · <b>{p.label}</b> · {METHOD_LABEL[p.method]}
+                  {p.method === 'cuenta' && p.deudor ? ` de ${p.deudor}` : ''} · {p.byName}
                   {p.verifiedAt ? ' · ✓ llegó' : ''}
                   {p.voidedAt ? ' · ANULADO' : ''}
                 </span>
                 <b className={p.voidedAt ? 'line-through' : ''}>{money(p.amount)}</b>
                 {!p.voidedAt && me && (
-                  <button
-                    type="button"
-                    className="rounded-lg px-2 py-1 text-sm text-bad"
-                    onClick={() => confirm(`¿Anular el cobro de ${money(p.amount)} (${p.label})? Por ejemplo, si se devolvió la plata.`) && voidPayment(session.cid, p.id, me.id)}
-                  >
+                  <button type="button" className="rounded-lg px-2 py-1 text-sm text-bad" onClick={() => anular(p)}>
                     Anular
                   </button>
                 )}
@@ -304,7 +325,7 @@ function CierreSheet({ onClose }: { onClose: () => void }) {
         </label>
         <div className="rounded-2xl bg-white p-3">
           <div className="flex justify-between">
-            <span>Efectivo cobrado</span>
+            <span>Efectivo cobrado (con lo que pagaron de deudas)</span>
             <b>{money(s.porMedio.efectivo)}</b>
           </div>
           {s.gastosCaja > 0 && (
@@ -329,6 +350,8 @@ function CierreSheet({ onClose }: { onClose: () => void }) {
         )}
         <p className="text-sm text-mut">
           Ganancia del día: <b>{money(s.ganancia)}</b> (cobrado {money(s.cobrado)} − gastos {money(s.gastos)}).
+          {s.porMedio.cuenta > 0 && <> Quedaron {money(s.porMedio.cuenta)} anotados a cuenta: no es plata, están en "Anotados".</>}
+          {s.porMedio.transferencia > 0 && <> Las transferencias ({money(s.porMedio.transferencia)}) están en la cuenta del banco, no en la caja.</>}
         </p>
         <Btn big disabled={counted === null} onClick={save}>
           Guardar cierre

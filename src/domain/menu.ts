@@ -1,6 +1,6 @@
 // La carta: cambiar precios de a muchos (con redondeo), copiarla como texto para otro grupo y pegar una
 // lista (de Excel o de "Copiar el menú").
-import { DEFAULT_CATEGORY, compareProducts, isDrinkCategory } from './categories';
+import { DEFAULT_CATEGORY, compareProducts, isDrinkCategory, norm } from './categories';
 import { parseMoney } from './money';
 import type { Product } from './types';
 
@@ -48,4 +48,31 @@ export function parseProductList(text: string): Array<Omit<Product, 'id'>> {
         active: true,
       } satisfies Omit<Product, 'id'>;
     });
+}
+
+/** Nombre para comparar productos ("Pizza común (media)" = "pizza comun (media)"). */
+const key = (name: string) => norm(name).replace(/\s+/g, ' ').trim();
+
+export interface CartaMerge {
+  /** Productos de la carta nueva que no están. */
+  add: Array<Omit<Product, 'id'>>;
+  /** Productos que ya están y cambian de precio (o tenían precio 0). */
+  update: Array<{ product: Product; price: number }>;
+}
+
+/**
+ * Aplicar una carta (por ejemplo, la de Grupo Uno 2026/27) sobre la que ya hay: agrega lo que falta y, si
+ * `prices` es true, actualiza los precios distintos. Nunca borra ni pisa con 0 un precio ya cargado.
+ * Se compara por nombre (sin tildes ni mayúsculas), en cualquier categoría.
+ */
+export function mergeCarta(existing: Product[], carta: Array<Omit<Product, 'id'>>, prices: boolean): CartaMerge {
+  const byName = new Map(existing.map((p) => [key(p.name), p]));
+  const add: CartaMerge['add'] = [];
+  const update: CartaMerge['update'] = [];
+  for (const item of carta) {
+    const found = byName.get(key(item.name));
+    if (!found) add.push(item);
+    else if (item.price > 0 && found.price !== item.price && (prices || found.price === 0)) update.push({ product: found, price: item.price });
+  }
+  return { add, update };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aggregate, summarizeDay, unpaidOrders, unverifiedPayments } from './reports';
+import { EXTRA_CAT, aggregate, controlDiff, summarizeDay, unpaidOrders, unverifiedPayments } from './reports';
 import type { Gasto, Lugar, Order, Payment } from './types';
 
 const T = Date.parse('2026-12-05T21:00:00-03:00');
@@ -45,7 +45,7 @@ describe('resumen de la jornada', () => {
   });
 
   it('por medio de pago, por lugar y por hora', () => {
-    expect(s.porMedio).toEqual({ efectivo: 10000, transferencia: 3000, mp: 5500 });
+    expect(s.porMedio).toEqual({ efectivo: 10000, transferencia: 3000, mp: 5500, cuenta: 0 });
     expect(s.porLugar).toEqual({ mesa: 16000, caja: 5500, retirar: 0 });
     expect(s.porHora[21]).toBe(16000);
     expect(s.porHora[22]).toBe(5500);
@@ -100,5 +100,54 @@ describe('semana / temporada', () => {
     expect(r.gastos).toBe(1500);
     expect(r.ganancia).toBe(3000);
     expect(r.porProducto).toEqual([{ pid: 'pan', name: 'pan', qty: 7, total: 4000 }, { pid: 'agua', name: 'agua', qty: 1, total: 500 }]);
+  });
+});
+
+describe('a cuenta, cobros de deudas, pileta y control', () => {
+  const orders = [
+    o('1', 'lu', [['Pizza', 9000, 1]], { mesa: 2 }),
+    o('2', 'ca', [['Pileta', 3000, 1]], { lugar: 'caja', mesa: null }),
+    o('3', 'lu', [['Papas', 4000, 1]], { mesa: 7 }),
+  ];
+  orders[1]!.items[0]!.cat = EXTRA_CAT;
+  const payments = [
+    pay(['1'], 5000, 'efectivo', 'ca'),
+    pay(['1'], 4000, 'cuenta', 'ca', { id: 'deuda-juan', deudor: 'Juan', tel: '1122334455' }), // la mesa 2 dejó 4000 anotados
+    pay(['2'], 3000, 'transferencia', 'ca'),
+    // Pedro paga hoy 2000 de una deuda de otro día: entra plata pero no es venta de hoy
+    pay([], 2000, 'efectivo', 'ca', { id: 'cobro-pedro', deuda: 'deuda-vieja', label: 'Deuda · Pedro' }),
+  ];
+  const s = summarizeDay('2026-12-05', orders, payments, []);
+
+  it('lo anotado a cuenta no es plata; lo cobrado de deudas sí', () => {
+    expect(s.porMedio).toEqual({ efectivo: 7000, transferencia: 3000, mp: 0, cuenta: 4000 });
+    expect(s.cobrado).toBe(10000);
+    expect(s.cobrosDeuda).toBe(2000);
+    expect(s.extras).toBe(3000);
+    expect(s.porCobrar).toBe(4000); // las papas de la mesa 7
+  });
+
+  it('la mesa pagada con plata + a cuenta queda cerrada (no figura sin cobrar)', () => {
+    expect(unpaidOrders(orders, payments).map((u) => u.order.id)).toEqual(['3']);
+  });
+
+  it('control: vendido = cobrado − deudas viejas + a cuenta + sin cobrar', () => {
+    expect(s.vendido).toBe(16000);
+    expect(controlDiff(s)).toBe(0);
+    // un cobro de más rompe el control
+    const mal = summarizeDay('2026-12-05', orders, [...payments, pay(['3'], 5000, 'efectivo', 'ca')], []);
+    expect(controlDiff(mal)).toBe(-1000);
+  });
+
+  it('el período suma los campos nuevos', () => {
+    const r = aggregate([s, s]);
+    expect(r.cobrosDeuda).toBe(4000);
+    expect(r.extras).toBe(6000);
+    expect(r.porMedio.cuenta).toBe(8000);
+    expect(controlDiff(r)).toBe(0);
+  });
+
+  it('solo las transferencias se verifican (no lo anotado ni el efectivo)', () => {
+    expect(unverifiedPayments(payments).map((p) => p.method)).toEqual(['transferencia']);
   });
 });

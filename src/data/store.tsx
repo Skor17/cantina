@@ -11,11 +11,12 @@ import {
 } from 'firebase/firestore';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { jornadaKey } from '../domain/jornada';
+import { debtsFrom, type Debt } from '../domain/payments';
 import { remainingMap } from '../domain/stock';
 import { openTabs, type Tab } from '../domain/tabs';
 import type { Cantina, Faltante, Gasto, Order, Payment, Product, Puesto, Staff, StockDay } from '../domain/types';
 import { now } from '../lib/clock';
-import { logEvent } from './actions';
+import { debtQueries, logEvent } from './actions';
 import { toCantina, toFaltante, toGasto, toOrder, toPayment, toProduct, toStaff, toStockDay } from './converters';
 import { auth, db } from './firebase';
 import type { Session } from './session';
@@ -45,6 +46,13 @@ export interface CantinaState {
   faltantes: Faltante[];
   /** Mesas abiertas (cuentas sin cobrar). Vacío en el puesto de cocina (no las escucha). */
   tabs: Tab[];
+  /**
+   * Encargues (para retirar) de jornadas anteriores que todavía no se cobraron: siguen en la lista hasta que
+   * los retiran. Solo en caja y coordinación.
+   */
+  olderPickups: Order[];
+  /** Anotados: deudas "a cuenta" de todas las jornadas (solo en el puesto de caja). */
+  debts: Debt[];
   /** Lo que queda de cada producto con stock cargado hoy. */
   stockLeft: Map<string, { remaining: number; low: boolean }>;
   /** Agotado a mano o porque se terminó el stock del día. */
@@ -104,6 +112,9 @@ export function CantinaProvider({ session, puesto, onRevoked, children }: { sess
   const [payments, setPayments] = useState<ListState<Payment>>(emptyList);
   const [faltantes, setFaltantes] = useState<ListState<Faltante>>(emptyList);
   const [gastos, setGastos] = useState<ListState<Gasto>>(emptyList);
+  const [older, setOlder] = useState<ListState<Order>>(emptyList);
+  const [cuentas, setCuentas] = useState<ListState<Payment>>(emptyList);
+  const [cobrosDeuda, setCobrosDeuda] = useState<ListState<Payment>>(emptyList);
   const [stockDay, setStockDay] = useState<StockDay | null>(null);
   const [online, setOnline] = useState(() => navigator.onLine);
   const revokedRef = useRef(onRevoked);
@@ -179,9 +190,31 @@ export function CantinaProvider({ session, puesto, onRevoked, children }: { sess
     return () => unsubs.forEach((u) => u());
   }, [cid, jornada, puesto]);
 
+  // encargues sin cobrar de otros días (caja y coordinación) y anotados (caja)
+  useEffect(() => {
+    const unsubs: Array<() => void> = [];
+    if (puesto === 'caja' || puesto === 'coordinacion') {
+      const q = query(base('orders'), where('lugar', '==', 'retirar'), where('closedAt', '==', null));
+      unsubs.push(onSnapshot(q, opts, (s) => setOlder(fromSnapshot(s, toOrder)), onError));
+    } else setOlder(loadedEmpty());
+    if (puesto === 'caja') {
+      const [qCuentas, qCobros] = debtQueries(cid);
+      unsubs.push(onSnapshot(qCuentas, opts, (s) => setCuentas(fromSnapshot(s, toPayment)), onError));
+      unsubs.push(onSnapshot(qCobros, opts, (s) => setCobrosDeuda(fromSnapshot(s, toPayment)), onError));
+    } else {
+      setCuentas(loadedEmpty());
+      setCobrosDeuda(loadedEmpty());
+    }
+    return () => unsubs.forEach((u) => u());
+  }, [cid, puesto]);
+
   const pendingIds = useMemo(
-    () => new Set([...staff.pending, ...products.pending, ...orders.pending, ...payments.pending, ...faltantes.pending, ...gastos.pending]),
-    [staff.pending, products.pending, orders.pending, payments.pending, faltantes.pending, gastos.pending],
+    () =>
+      new Set([
+        ...staff.pending, ...products.pending, ...orders.pending, ...payments.pending, ...faltantes.pending, ...gastos.pending, ...cuentas.pending,
+        ...cobrosDeuda.pending,
+      ]),
+    [staff.pending, products.pending, orders.pending, payments.pending, faltantes.pending, gastos.pending, cuentas.pending, cobrosDeuda.pending],
   );
 
   // "sin conexión" recién después de 3 segundos sin servidor, para no parpadear con cortes mínimos
@@ -208,6 +241,10 @@ export function CantinaProvider({ session, puesto, onRevoked, children }: { sess
     const paymentsV = visible(payments.items);
     const stockLeft = puesto === 'cocina' ? new Map() : remainingMap(products.items, stockDay, ordersV);
     const isOut = (p: Product) => p.out || (stockLeft.get(p.id)?.remaining ?? 1) <= 0;
+    const olderPickups = visible(older.items).filter((o) => o.jornada !== jornada && !o.voidedAt);
+    // los cobros de la deuda pueden estar en las dos listas (un cobro "a cuenta" de hoy también está en payments)
+    const debtPays = new Map<string, Payment>();
+    for (const p of [...visible(cuentas.items), ...visible(cobrosDeuda.items)]) debtPays.set(p.id, p);
     return {
       session,
       puesto,
@@ -221,14 +258,16 @@ export function CantinaProvider({ session, puesto, onRevoked, children }: { sess
       gastos: visible(gastos.items),
       stockDay,
       faltantes: faltantes.items,
-      tabs: puesto === 'cocina' ? [] : openTabs(ordersV, paymentsV),
+      tabs: puesto === 'cocina' ? [] : openTabs([...ordersV, ...olderPickups], paymentsV),
+      olderPickups,
+      debts: puesto === 'caja' ? debtsFrom([...debtPays.values()]) : [],
       stockLeft,
       isOut,
       pendingIds,
       jornada,
       sync: { connected, pending: pendingIds.size, loaded: orders.loaded && products.loaded && staff.loaded },
     };
-  }, [session, puesto, me, cantina, staff, products, orders, payments, gastos.items, stockDay, faltantes.items, pendingIds, jornada, connected]);
+  }, [session, puesto, me, cantina, staff, products, orders, payments, gastos.items, older.items, cuentas.items, cobrosDeuda.items, stockDay, faltantes.items, pendingIds, jornada, connected]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

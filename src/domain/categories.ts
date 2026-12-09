@@ -3,8 +3,12 @@
 // por nombre y, entre tamaños del mismo producto, de menor a mayor precio.
 import type { Product } from './types';
 
-const DRINK_KEYS = ['gaseosa', 'refresco', 'agua', 'jugo', 'bebida', 'cerveza', 'vino', 'espumante', 'trago', 'licor', 'fernet', 'cafe', 'infusion'];
-const FOOD_KEYS = ['comida', 'hamburg', 'sandwich', 'pizza', 'tarta', 'empanada', 'snack', 'papas', 'postre', 'dulce', 'helado'];
+const DRINK_KEYS = ['gaseosa', 'refresco', 'agua', 'jugo', 'bebida', 'cerveza', 'vino', 'sidra', 'espumante', 'trago', 'licor', 'fernet', 'batido', 'cafe', 'infusion'];
+// en el orden de la carta de Grupo Uno: combos para llevar arriba, después la comida, lo de la tarde, postres y kiosco
+const FOOD_KEYS = [
+  'combo', 'comida', 'pizza', 'tarta', 'empanada', 'sandwich', 'hamburg', 'papas', 'picada', 'pancho', 'snack',
+  'tardes', 'postre', 'dulce', 'helado', 'kiosco',
+];
 
 export const DEFAULT_CATEGORY = 'Otros';
 

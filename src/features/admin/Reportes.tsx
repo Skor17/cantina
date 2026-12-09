@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { formatJornada, jornadasBetween, monthStart, shiftJornada, shortJornada } from '../../domain/jornada';
 import { money } from '../../domain/money';
-import { aggregate, summarizeDay, type DaySummary } from '../../domain/reports';
+import { aggregate, controlDiff, summarizeDay, type DaySummary, type RangeSummary } from '../../domain/reports';
 import { fetchJornada, fetchResumenes, saveResumen } from '../../data/actions';
 import type { Resumen } from '../../data/converters';
 import { useCantina } from '../../data/store';
@@ -182,11 +182,13 @@ export function Reportes() {
           <Empty>{loading ? 'Cargando…' : 'No hay ventas en este período.'}</Empty>
         ) : (
           <>
-            <div className="mt-2 grid grid-cols-3 gap-2">
+            <div className={`mt-2 grid gap-2 ${r.porMedio.mp ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}>
               <Stat label="efectivo" value={money(r.porMedio.efectivo)} />
               <Stat label="transferencia" value={money(r.porMedio.transferencia)} />
-              <Stat label="Mercado Pago" value={money(r.porMedio.mp)} />
+              {r.porMedio.mp > 0 && <Stat label="Mercado Pago" value={money(r.porMedio.mp)} />}
+              <Stat label="anotado a cuenta" value={money(r.porMedio.cuenta)} tone="text-warn" />
             </div>
+            <ControlBox r={r} />
             <div className="mt-2 grid grid-cols-3 gap-2">
               <Stat label="mesas" value={money(r.porLugar.mesa)} />
               <Stat label="venta en caja" value={money(r.porLugar.caja)} />
@@ -285,6 +287,37 @@ export function Reportes() {
           </Btn>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Control para administración: lo vendido (ítems) tiene que coincidir con la plata que entró por la caja. */
+function ControlBox({ r }: { r: Pick<RangeSummary, 'vendido' | 'cobrado' | 'cobrosDeuda' | 'porMedio' | 'porCobrar' | 'extras'> }) {
+  const diff = controlDiff(r);
+  const rows: Array<[string, number]> = [
+    ['Cobrado (efectivo + transferencias)', r.cobrado],
+    ['− lo que se cobró de deudas viejas', -r.cobrosDeuda],
+    ['+ anotado a cuenta', r.porMedio.cuenta],
+    ['+ sin cobrar todavía', r.porCobrar],
+  ];
+  return (
+    <div className={`mt-2 rounded-2xl p-3 ${diff === 0 ? 'bg-green-50' : 'bg-orange-50'}`}>
+      <b className={diff === 0 ? 'text-ok' : 'text-warn'}>
+        {diff === 0 ? '✔ Control: lo vendido coincide con lo que entró a la caja' : `⚠ Control: hay ${money(Math.abs(diff))} de diferencia`}
+      </b>
+      <div className="mt-2 grid gap-0.5 text-sm tabular-nums">
+        <div className="flex justify-between font-semibold">
+          <span>Vendido (productos{r.extras ? ', pileta y otros' : ''})</span>
+          <span>{money(r.vendido)}</span>
+        </div>
+        {rows.map(([label, v]) => (
+          <div key={label} className="flex justify-between text-mut">
+            <span>{label}</span>
+            <span>{money(v)}</span>
+          </div>
+        ))}
+      </div>
+      {diff !== 0 && <p className="mt-1 text-sm">{diff > 0 ? 'Se vendió más de lo que entró: puede faltar un cobro.' : 'Entró más de lo vendido: puede haber un cobro de más o repetido.'}</p>}
     </div>
   );
 }

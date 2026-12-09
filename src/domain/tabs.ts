@@ -25,6 +25,8 @@ export interface Tab {
   inKitchen: number;
   /** Pedidos listos para llevar a la mesa. */
   ready: number;
+  /** Cuándo pidieron la cuenta (null = todavía no). */
+  billAt: number | null;
 }
 
 export function tabKeyOf(o: Pick<Order, 'id' | 'lugar' | 'mesa' | 'cliente'>): string {
@@ -50,7 +52,7 @@ export function openTabs(orders: Order[], payments: Payment[]): Tab[] {
     if (!t) {
       t = {
         key, lugar: o.lugar, mesa: o.mesa, cliente: o.cliente, label: '', orders: [], total: 0, paid: 0, remaining: 0,
-        waiters: [], openedAt: o.sentAt, inKitchen: 0, ready: 0,
+        waiters: [], openedAt: o.sentAt, inKitchen: 0, ready: 0, billAt: null,
       };
       t.label = tabLabel(t);
       tabs.set(key, t);
@@ -63,6 +65,7 @@ export function openTabs(orders: Order[], payments: Payment[]): Tab[] {
     const st = orderStatus(o);
     if (st === 'nuevo' || st === 'preparando') t.inKitchen += 1;
     if (st === 'listo') t.ready += 1;
+    if (o.billAt) t.billAt = Math.max(t.billAt ?? 0, o.billAt);
   }
   const list = [...tabs.values()];
   for (const t of list) {

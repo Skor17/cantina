@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addToCart, buildOrder, canDeliver, canMarkReady, canStart, canVoid, cartToItems, changeQty, isLate, lugarLabel, nextSeq,
-  orderStatus, qtyByProduct, setLineNote,
+  addToCart, buildOrder, canCharge, canDeliver, canMarkReady, canStart, canVoid, cartToItems, changeQty, isLate, lugarLabel, nextSeq,
+  orderStatus, qtyByProduct, setLineNote, waitsCoord,
 } from './orders';
 import type { Lugar, Order, OrderItem, Product } from './types';
 
@@ -153,5 +153,29 @@ describe('permisos en pantalla', () => {
     expect(canVoid({ ...o, closedAt: T0 }, 'equipo')).toBe(false);
     expect(canVoid({ ...o, closedAt: T0 }, 'caja')).toBe(true);
     expect(canVoid({ ...o, voidedAt: T0 }, 'admin')).toBe(false);
+  });
+});
+
+describe('quién cobra y coordinación', () => {
+  it('con "toda la plata por la caja" (por defecto) solo cobran caja y administración', () => {
+    const cantina = { cobraCaja: true };
+    expect(canCharge('equipo', cantina)).toBe(false);
+    expect(canCharge('coordinacion', cantina)).toBe(false);
+    expect(canCharge('caja', cantina)).toBe(true);
+    expect(canCharge('admin', cantina)).toBe(true);
+    expect(canCharge('equipo', { cobraCaja: false })).toBe(true);
+  });
+
+  it('con coordinación, la comida espera hasta que coordinación la manda a cocina', () => {
+    const o = order([item(burger)]);
+    expect(waitsCoord(o, { coordina: true })).toBe(true);
+    expect(waitsCoord(o, { coordina: false })).toBe(false);
+    expect(waitsCoord({ ...o, coordAt: T0 + 1 }, { coordina: true })).toBe(false);
+    // lo que carga coordinación ya sale mandado
+    const own = { id: 'o2', ...buildOrder({ jornada: '2026-12-05', staff: lucia, seq: 2, items: [item(burger)], lugar: 'mesa', mesa: 3, cliente: null, note: '', now: T0, useKitchen: true, coordinated: true }) };
+    expect(own.coordAt).toBe(T0);
+    expect(waitsCoord(own, { coordina: true })).toBe(false);
+    // las bebidas no esperan
+    expect(waitsCoord(order([item(coca)]), { coordina: true })).toBe(false);
   });
 });

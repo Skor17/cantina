@@ -11,6 +11,7 @@ import { Join, Revoked, Welcome } from '../features/onboarding/Onboarding';
 import { PublicMenu } from '../features/publico/PublicMenu';
 import { stashImport } from '../lib/importPedido';
 import { requestPersistentStorage } from '../lib/storage';
+import { Logo } from '../ui/Brand';
 import { Btn, Toasts } from '../ui/kit';
 import { Shell } from './Shell';
 
@@ -138,9 +139,8 @@ export function App() {
 function Splash() {
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center gap-2">
-      <div className="text-6xl">🍔</div>
-      <b className="text-2xl">Cantina</b>
-      <span className="text-mut">Cargando…</span>
+      <Logo className="w-48" />
+      <span className="mt-2 text-mut">Cargando…</span>
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { money } from '../../domain/money';
 import { encodePedido, pedidoMessage } from '../../domain/pedidoLink';
 import { db } from '../../data/firebase';
 import { usePersisted } from '../../lib/usePersisted';
+import { Logo, SLOGAN } from '../../ui/Brand';
 import { Btn, Empty, inputClass } from '../../ui/kit';
 
 interface MenuItem {
@@ -15,6 +16,7 @@ interface MenuItem {
   p: number;
   c: string;
   o: boolean;
+  d: string;
 }
 interface Menu {
   name: string;
@@ -28,7 +30,7 @@ function toMenu(d: DocumentData | undefined): Menu | null {
   const items = d.items
     .filter((x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object')
     .filter((x: Record<string, unknown>) => typeof x.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(x.id) && typeof x.n === 'string' && typeof x.p === 'number')
-    .map((x: Record<string, unknown>) => ({ id: x.id as string, n: String(x.n).slice(0, 60), p: x.p as number, c: typeof x.c === 'string' && x.c ? x.c.slice(0, 40) : DEFAULT_CATEGORY, o: x.o === true }));
+    .map((x: Record<string, unknown>) => ({ id: x.id as string, n: String(x.n).slice(0, 60), p: x.p as number, c: typeof x.c === 'string' && x.c ? x.c.slice(0, 40) : DEFAULT_CATEGORY, o: x.o === true, d: typeof x.d === 'string' ? x.d.slice(0, 120) : '' }));
   return { name: d.name.slice(0, 60), whatsapp: typeof d.whatsapp === 'string' ? d.whatsapp.replace(/\D/g, '').slice(0, 15) : '', items };
 }
 
@@ -86,9 +88,14 @@ export function PublicMenu({ cid }: { cid: string }) {
 
   return (
     <div className="mx-auto min-h-dvh max-w-2xl px-3 pb-40">
-      <header className="sticky top-0 z-20 -mx-3 bg-ink px-4 py-3 text-white">
-        <div className="text-xs text-white/80">Carta</div>
-        <h1 className="text-xl font-extrabold">{menu.name}</h1>
+      <header className="franja-bottom sticky top-0 z-20 -mx-3 flex items-center gap-3 bg-ink px-4 py-2 text-white">
+        <span className="flex h-12 w-16 flex-none items-center justify-center rounded-lg bg-white p-1">
+          <Logo className="max-h-full w-auto" />
+        </span>
+        <span className="min-w-0">
+          <h1 className="truncate text-xl font-extrabold">{menu.name}</h1>
+          <span className="block text-xs text-white/80">{SLOGAN}</span>
+        </span>
       </header>
       {!menu.items.length && <Empty>La carta todavía está vacía.</Empty>}
       {groups.map(([cat, items]) => (
@@ -99,6 +106,7 @@ export function PublicMenu({ cid }: { cid: string }) {
               <div key={it.id} className={`flex items-center gap-2 border-b border-line p-3 last:border-0 ${it.o ? 'opacity-50' : ''}`}>
                 <span className="flex-1">
                   <span className={`font-semibold ${it.o ? 'line-through' : ''}`}>{it.n}</span>
+                  {it.d && <span className="block text-sm">{it.d}</span>}
                   <span className="block text-sm text-mut">{it.o ? 'agotado' : money(it.p)}</span>
                 </span>
                 {!it.o && menu.whatsapp && (

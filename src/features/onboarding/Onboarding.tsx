@@ -7,6 +7,7 @@ import { norm } from '../../domain/categories';
 import type { Cantina, Staff } from '../../domain/types';
 import { ActionError, canCreateCantinas, createCantina, existingSession, findOwnedCantinas, joinCantina, signInWithGoogle } from '../../data/actions';
 import { toCantina, toStaff } from '../../data/converters';
+import { BrandHeader } from '../../ui/Brand';
 import { auth, db } from '../../data/firebase';
 import { findInviteInText, type Invite, type Session } from '../../data/session';
 import { signInAnonymously } from 'firebase/auth';
@@ -88,9 +89,9 @@ export function Welcome({
   return (
     <Screen>
       <div className="text-center">
-        <div className="text-6xl">🍔</div>
-        <h1 className="mt-2 text-3xl font-extrabold">Cantina</h1>
-        <p className="mt-2 text-mut">Pedidos, cocina y cobros. Funciona aunque se corte la señal.</p>
+        <BrandHeader />
+        <h1 className="mt-3 text-2xl font-extrabold">App de la cantina</h1>
+        <p className="mt-1 text-mut">Pedidos, cocina y cobros. Funciona aunque se corte la señal.</p>
       </div>
       <div className="rounded-2xl bg-white p-4">
         <p className="font-semibold">¿Sos del equipo?</p>
@@ -153,7 +154,7 @@ export function Welcome({
 
 function CreateCantina({ user, onSession, onBack }: { user: User; onSession: (s: Session) => void; onBack: () => void }) {
   const firstName = (user.displayName ?? '').split(' ')[0] ?? '';
-  const [name, setName] = useState('Cantina');
+  const [name, setName] = useState('Cantina Poli');
   const [ownerName, setOwnerName] = useState(firstName);
   const [letter, setLetter] = useState(letterFor(firstName));
   const [withTemplate, setWithTemplate] = useState(true);

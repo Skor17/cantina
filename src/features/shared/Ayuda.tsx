@@ -60,7 +60,25 @@ export function InstallCard({ onDismiss }: { onDismiss?: () => void }) {
   );
 }
 
+const MESAS_SIN_COBRO: Array<[string, ReactNode]> = [
+  ['🪑', <>Cuando se sienta gente, tocá <b>＋ Nueva mesa</b> y poné el número de la mesa.</>],
+  ['👆', <>Tocá los productos que piden. Con <b>Ver pedido</b> revisás, cambiás cantidades o agregás notas ("sin cebolla").</>],
+  ['🍳', <>Tocá <b>Enviar</b>. La comida va a cocina (o a coordinación); las bebidas las llevás vos.</>],
+  ['🔔', <>Cuando la comida está lista suena y aparece arriba en verde. Llevala y tocá <b>Entregado</b>.</>],
+  ['➕', <>¿Piden algo más? Entrá a la mesa y tocá <b>＋ Agregar pedido</b>.</>],
+  ['🧾', <>Vos no cobrás: cuando la mesa pide la cuenta, entrá y tocá <b>Pedir la cuenta</b>. A la caja le suena y cobra ella.</>],
+  ['📋', <>En <b>Mis mesas</b> ves todo lo que cargaste hoy y si ya se cobró.</>],
+];
+
 const STEPS: Record<Puesto, Array<[string, ReactNode]>> = {
+  coordinacion: [
+    ['📥', <>En <b>Por mandar</b> aparecen los pedidos de comida que cargan los mozos. Revisalos y tocá <b>Mandar a cocina</b>.</>],
+    ['✅', <>En <b>Listos</b> está lo que la cocina terminó: cuando sale para la mesa, tocá <b>Entregado</b>.</>],
+    ['🍳', <>En <b>En cocina</b> ves lo que se está preparando, en orden.</>],
+    ['🧾', <><b>Cuentas pedidas</b>: las mesas que pidieron la cuenta. Avisale a la caja.</>],
+    ['📦', <><b>Encargues</b>: pedidos para retirar (hoy o de días anteriores).</>],
+    ['🍽️', <>También podés cargar pedidos desde <b>Mesas</b>: los tuyos van directo a cocina.</>],
+  ],
   mesas: [
     ['🪑', <>Cuando se sienta gente, tocá <b>＋ Nueva mesa</b> y poné el número de la mesa.</>],
     ['👆', <>Tocá los productos que piden. Con <b>Ver pedido</b> revisás, cambiás cantidades o agregás notas ("sin cebolla").</>],
@@ -78,7 +96,10 @@ const STEPS: Record<Puesto, Array<[string, ReactNode]>> = {
     ['🧊', <>¿Falta hielo, pan, gas? <b>Avisar faltante</b> y le llega a la caja.</>],
   ],
   caja: [
-    ['🛒', <><b>Vender</b>: tocá los productos. <b>Paga ahora</b> para una venta directa (una botella de agua), o <b>Para retirar</b> para un pedido de WhatsApp a nombre de alguien.</>],
+    ['🛒', <><b>Vender</b>: tocá los productos. <b>Paga ahora</b> para una venta directa (una botella de agua), o <b>Encargue / retirar</b> para un pedido a nombre de alguien (podés poner para cuándo).</>],
+    ['🧾', <>Toda la plata entra por la caja: cuando un mozo pide la cuenta, la mesa aparece primero y en naranja. Cobrá en efectivo, transferencia o <b>A cuenta</b> (anotás nombre y teléfono).</>],
+    ['📒', <><b>Anotados</b>: lo que quedó a cuenta, por persona. Desde ahí los llamás, les mandás un WhatsApp y les cobrás.</>],
+    ['🏊', <><b>Ingreso extra</b> (en Vender): la pileta, entradas, alquileres… toda plata que entra y no es comida.</>],
     ['💬', <>¿Llegó un pedido por WhatsApp? Tocá el link que viene en el mensaje y se carga solo. Si no se carga (pasa en iPhone), copiá el mensaje y tocá <b>📋 Pegar pedido de WhatsApp</b>.</>],
     ['📲', <>Los pedidos para retirar aparecen arriba en "Vender": cuando están listos, <b>Avisar</b> le manda un WhatsApp al cliente y <b>Cobrar</b> cuando lo retira.</>],
     ['🍽️', <>En <b>Mesas</b> ves todas las mesas abiertas y podés cobrar cualquiera.</>],
@@ -88,13 +109,19 @@ const STEPS: Record<Puesto, Array<[string, ReactNode]>> = {
   ],
 };
 
-const TITLE: Record<Puesto, string> = { mesas: 'Cómo se usa: mozo/a', cocina: 'Cómo se usa: cocina', caja: 'Cómo se usa: caja' };
+const TITLE: Record<Puesto, string> = {
+  mesas: 'Cómo se usa: mozo/a',
+  coordinacion: 'Cómo se usa: coordinación',
+  cocina: 'Cómo se usa: cocina',
+  caja: 'Cómo se usa: caja',
+};
 
-export function HelpSheet({ open, onClose, puesto }: { open: boolean; onClose: () => void; puesto: Puesto }) {
+export function HelpSheet({ open, onClose, puesto, mozoCobra = false }: { open: boolean; onClose: () => void; puesto: Puesto; mozoCobra?: boolean }) {
+  const steps = puesto === 'mesas' && !mozoCobra ? MESAS_SIN_COBRO : STEPS[puesto];
   return (
     <Sheet open={open} onClose={onClose} title={TITLE[puesto]}>
       <ol className="grid gap-3">
-        {STEPS[puesto].map(([icon, text], i) => (
+        {steps.map(([icon, text], i) => (
           <li key={i} className="flex gap-3 rounded-2xl bg-white p-3">
             <span className="text-2xl" aria-hidden>
               {icon}

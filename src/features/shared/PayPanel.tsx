@@ -1,31 +1,48 @@
-// Cobrar: medio de pago, con cuánto paga y vuelto. Se puede dividir (una parte en efectivo y el resto
-// por transferencia, por ejemplo). Lo usan el cierre de mesa, los pedidos para retirar y la venta en caja.
+// Cobrar: efectivo (con vuelto), transferencia o a cuenta (queda anotado con nombre y teléfono y se cobra
+// después, en Anotados). Se puede dividir (una parte en efectivo y el resto a cuenta, por ejemplo).
+// Lo usan el cierre de mesa, los pedidos para retirar, la venta en caja y los ingresos extra.
 import { useState } from 'react';
 import { money } from '../../domain/money';
-import { METHOD_LABEL, METHODS, changeFor, suggestCash } from '../../domain/payments';
+import { METHOD_ICON, METHOD_LABEL, METHODS, changeFor, suggestCash } from '../../domain/payments';
 import type { PayMethod } from '../../domain/types';
 import type { PaymentPart } from '../../data/actions';
 import { useCantina } from '../../data/store';
 import { Btn, inputClass } from '../../ui/kit';
 
-const ICON: Record<PayMethod, string> = { efectivo: '💵', transferencia: '🏦', mp: '📱' };
-
-export function PayPanel({ amount, confirmLabel, onConfirm }: { amount: number; confirmLabel: string; onConfirm: (parts: PaymentPart[]) => void }) {
+export function PayPanel({
+  amount,
+  confirmLabel,
+  onConfirm,
+  methods = METHODS,
+  defaultDeudor = '',
+}: {
+  amount: number;
+  confirmLabel: string;
+  onConfirm: (parts: PaymentPart[]) => void;
+  /** Medios que se ofrecen (para cobrar una deuda, solo plata). */
+  methods?: PayMethod[];
+  /** Nombre sugerido para "a cuenta" (ej. el del pedido para retirar). */
+  defaultDeudor?: string;
+}) {
   const { cantina } = useCantina();
   const [parts, setParts] = useState<PaymentPart[]>([]);
-  const [method, setMethod] = useState<PayMethod>('efectivo');
+  const [method, setMethod] = useState<PayMethod>(methods[0] ?? 'efectivo');
   const [receivedText, setReceivedText] = useState('');
   const [splitting, setSplitting] = useState(false);
   const [partText, setPartText] = useState('');
+  const [deudor, setDeudor] = useState(defaultDeudor);
+  const [tel, setTel] = useState('');
 
   const paidParts = parts.reduce((s, p) => s + p.amount, 0);
   const rest = Math.max(0, amount - paidParts);
   const partAmount = splitting ? Math.min(rest, Number(partText) || 0) : rest;
   const received = receivedText ? Number(receivedText) : null;
   const short = method === 'efectivo' && received !== null && received < partAmount;
+  const debtOk = method !== 'cuenta' || (deudor.trim().length > 0 && tel.replace(/\D/g, '').length >= 6);
 
   function current(): PaymentPart | null {
-    if (partAmount <= 0 || short) return null;
+    if (partAmount <= 0 || short || !debtOk) return null;
+    if (method === 'cuenta') return { amount: partAmount, method, deudor: deudor.trim(), tel: tel.trim() };
     return { amount: partAmount, method, ...(method === 'efectivo' ? { received: received ?? partAmount } : {}) };
   }
 
@@ -57,7 +74,8 @@ export function PayPanel({ amount, confirmLabel, onConfirm }: { amount: number; 
           {parts.map((p, i) => (
             <div key={i} className="flex items-center justify-between">
               <span>
-                {ICON[p.method]} {METHOD_LABEL[p.method]}
+                {METHOD_ICON[p.method]} {METHOD_LABEL[p.method]}
+                {p.deudor ? ` · ${p.deudor}` : ''}
               </span>
               <span className="flex items-center gap-2 font-bold">
                 {money(p.amount)}
@@ -72,15 +90,15 @@ export function PayPanel({ amount, confirmLabel, onConfirm }: { amount: number; 
 
       {rest > 0 && (
         <>
-          <div className="grid grid-cols-3 gap-2">
-            {METHODS.map((m) => (
+          <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${methods.length}, minmax(0, 1fr))` }}>
+            {methods.map((m) => (
               <button
                 key={m}
                 type="button"
                 onClick={() => setMethod(m)}
                 className={`min-h-16 rounded-2xl border-2 p-2 font-bold ${method === m ? 'border-ink bg-ink text-white' : 'border-line bg-white'}`}
               >
-                {ICON[m]}
+                {METHOD_ICON[m]}
                 <div className="text-sm">{METHOD_LABEL[m]}</div>
               </button>
             ))}
@@ -91,13 +109,13 @@ export function PayPanel({ amount, confirmLabel, onConfirm }: { amount: number; 
               inputMode="numeric"
               autoFocus
               className={inputClass + ' mt-3'}
-              placeholder={`¿Cuánto paga con ${METHOD_LABEL[method].toLowerCase()}?`}
+              placeholder={`¿Cuánto ${method === 'cuenta' ? 'queda a cuenta' : `paga con ${METHOD_LABEL[method].toLowerCase()}`}?`}
               value={partText}
               onChange={(e) => setPartText(e.target.value.replace(/\D/g, '').slice(0, 8))}
             />
           )}
 
-          {method === 'efectivo' ? (
+          {method === 'efectivo' && (
             <div className="mt-3">
               <p className="mb-2 font-semibold">¿Con cuánto paga?</p>
               <div className="flex flex-wrap gap-2">
@@ -123,11 +141,13 @@ export function PayPanel({ amount, confirmLabel, onConfirm }: { amount: number; 
                 </div>
               )}
             </div>
-          ) : (
+          )}
+
+          {(method === 'transferencia' || method === 'mp') && (
             <div className="mt-3 rounded-2xl bg-white p-3">
               {cantina?.alias ? (
                 <>
-                  <p className="text-mut">Alias para transferir:</p>
+                  <p className="text-mut">Alias para transferir (o pagar con Mercado Pago):</p>
                   <p className="text-2xl font-extrabold break-all">{cantina.alias}</p>
                 </>
               ) : (
@@ -137,14 +157,33 @@ export function PayPanel({ amount, confirmLabel, onConfirm }: { amount: number; 
             </div>
           )}
 
+          {method === 'cuenta' && (
+            <div className="mt-3 grid gap-2 rounded-2xl border-2 border-amarillo bg-yellow-50 p-3">
+              <p className="font-semibold">📒 Queda anotado. Se cobra cuando pague (en Anotados).</p>
+              <input className={inputClass} value={deudor} maxLength={40} onChange={(e) => setDeudor(e.target.value)} placeholder="Nombre y apellido" aria-label="Nombre de quien queda debiendo" />
+              <input
+                className={inputClass}
+                inputMode="tel"
+                value={tel}
+                maxLength={25}
+                onChange={(e) => setTel(e.target.value.replace(/[^\d\s+-]/g, ''))}
+                placeholder="Teléfono (ej: 343 501 8450)"
+                aria-label="Teléfono de quien queda debiendo"
+              />
+              {!debtOk && <p className="text-sm text-mut">Para anotar a cuenta hacen falta el nombre y el teléfono.</p>}
+            </div>
+          )}
+
           {splitting ? (
             <Btn variant="blue" className="mt-3 w-full" disabled={!current()} onClick={addPart}>
               Agregar esta parte
             </Btn>
           ) : (
-            <button type="button" onClick={() => setSplitting(true)} className="mt-3 text-sm font-semibold text-blue">
-              Pagan una parte con otro medio
-            </button>
+            methods.length > 1 && (
+              <button type="button" onClick={() => setSplitting(true)} className="mt-3 text-sm font-semibold text-blue">
+                Pagan una parte con otro medio
+              </button>
+            )
           )}
         </>
       )}

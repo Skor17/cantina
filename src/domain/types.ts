@@ -1,20 +1,25 @@
 // Tipos del negocio. Son los mismos que se guardan en Firestore (ver src/data/converters.ts).
 
 /**
- * Permiso de cada persona (lo define una organizadora):
- * - equipo: atiende mesas o cocina.
- * - caja: además maneja la caja (venta directa, pedidos para retirar, todas las mesas, cierre del día,
- *   stock, anular cobros).
- * - admin (organizadora): todo, más menú, precios, equipo y ajustes.
+ * Permiso de cada persona (lo define Administración):
+ * - equipo: mozo/a o cocina.
+ * - coordinacion: recibe todos los pedidos, los manda a cocina y controla que se entreguen (no maneja plata).
+ * - caja (Cantina / Caja): maneja la plata: cobra, anota deudas, ingresos extra (pileta), cierre del día,
+ *   stock y la carta.
+ * - admin (Administración): todo, más el equipo y los ajustes.
  */
-export type Role = 'equipo' | 'caja' | 'admin';
+export type Role = 'equipo' | 'coordinacion' | 'caja' | 'admin';
 
 /** Lo que hace cada uno en la jornada; se elige al entrar y se cambia cuando se rota. */
-export type Puesto = 'mesas' | 'cocina' | 'caja';
+export type Puesto = 'mesas' | 'cocina' | 'coordinacion' | 'caja';
 
 /** Dónde se prepara un producto: en cocina, o lo entrega quien lo vende (bebidas, helados). */
 export type Station = 'cocina' | 'directo';
-export type PayMethod = 'efectivo' | 'transferencia' | 'mp';
+/**
+ * Cómo se paga. "cuenta" = a cuenta (fiado): no entra plata, queda anotado a nombre de alguien con su
+ * teléfono y se cobra después (ver Anotados). "mp" queda solo por los cobros viejos: hoy va como transferencia.
+ */
+export type PayMethod = 'efectivo' | 'transferencia' | 'mp' | 'cuenta';
 export type OrderStatus = 'nuevo' | 'preparando' | 'listo' | 'entregado' | 'anulado';
 /**
  * Cómo se vende:
@@ -44,6 +49,13 @@ export interface Cantina {
    * cuenta en ventas, caja ni reportes; al apagarlo desaparece de las pantallas.
    */
   practice: boolean;
+  /**
+   * Solo la caja cobra: los mozos piden la cuenta y la plata entra únicamente por la caja. Por defecto, sí
+   * (así trabaja el Poli).
+   */
+  cobraCaja: boolean;
+  /** Los pedidos con comida pasan por Coordinación, que los manda a cocina. */
+  coordina: boolean;
   createdAt: number;
 }
 
@@ -59,6 +71,9 @@ export interface Staff {
 export interface Product {
   id: string;
   name: string;
+  /** Qué lleva (ej. lo que trae un combo). Se ve en la carta, en cocina y en el menú para clientes. */
+  desc?: string;
+  /** 0 = todavía sin precio: no se puede vender hasta que la caja lo cargue. */
   price: number;
   cat: string;
   station: Station;
@@ -108,6 +123,8 @@ export interface Order {
   by: string;
   byName: string;
   sentAt: number;
+  /** Coordinación lo mandó a cocina (solo si la cantina trabaja con coordinación). */
+  coordAt?: number;
   prepAt?: number;
   readyAt?: number;
   deliveredAt?: number;
@@ -119,6 +136,8 @@ export interface Order {
   /** Cobrado y cerrado (o anulado). null = la mesa sigue abierta. */
   closedAt: number | null;
   closedBy?: string;
+  /** El mozo pidió la cuenta: la caja la cobra. */
+  billAt?: number;
   /** Cargado en modo práctica (no cuenta). */
   practice?: boolean;
 }
@@ -135,6 +154,11 @@ export interface Payment {
   method: PayMethod;
   /** Efectivo recibido (para calcular el vuelto). */
   received?: number;
+  /** A cuenta: a nombre de quién queda la deuda y su teléfono. */
+  deudor?: string;
+  tel?: string;
+  /** Cobro de una deuda: id del cobro "a cuenta" que se está pagando (no es una venta nueva). */
+  deuda?: string;
   /** staffId de quien cobró: es quien tiene que rendir esa plata. */
   by: string;
   byName: string;

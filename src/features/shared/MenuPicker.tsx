@@ -73,7 +73,8 @@ export function MenuPicker({ id, qty, onAdd, stickyTop = 'top-0' }: { id: string
           <h2 className="mt-4 mb-2 text-sm font-bold tracking-wide text-mut uppercase">{g.cat}</h2>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2">
             {g.items.map((p) => {
-              const out = isOut(p);
+              const noPrice = p.price <= 0;
+              const out = isOut(p) || noPrice;
               const left = stockLeft.get(p.id);
               return (
                 <button
@@ -84,9 +85,12 @@ export function MenuPicker({ id, qty, onAdd, stickyTop = 'top-0' }: { id: string
                   className={`relative min-h-20 rounded-2xl border-2 p-2 text-center font-semibold active:scale-[.96] ${out ? 'border-line bg-gray-100 opacity-60' : 'border-line bg-white'}`}
                 >
                   {qty[p.id] ? <span className="absolute -top-2 -right-2 min-w-8 rounded-full bg-brand px-2 py-1 text-sm text-white">{qty[p.id]}</span> : null}
-                  <span className={out ? 'line-through' : ''}>{p.name}</span>
-                  <small className="mt-1 block font-normal text-mut">{money(p.price)}</small>
-                  {out ? (
+                  <span className={out && !noPrice ? 'line-through' : ''}>{p.name}</span>
+                  {p.desc && <small className="block text-xs leading-tight font-normal text-mut">{p.desc}</small>}
+                  <small className="mt-1 block font-normal text-mut">{noPrice ? 'sin precio' : money(p.price)}</small>
+                  {noPrice ? (
+                    <small className="block font-bold text-warn">falta el precio</small>
+                  ) : out ? (
                     <small className="block font-bold text-bad">AGOTADO</small>
                   ) : left?.low ? (
                     <small className="block font-bold text-warn">quedan {left.remaining}</small>

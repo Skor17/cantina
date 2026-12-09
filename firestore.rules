@@ -6,7 +6,7 @@ rules_version = '2';
 // Modelo: cada dispositivo inicia sesión (anónima para el equipo, Google para las organizadoras) y se
 // "une" a una cantina creando members/{uid} (con su link personal + PIN, o con Google si es
 // organizadora), que lo vincula a una persona de staff/. El permiso
-// (equipo, caja, admin) y si está activa se leen SIEMPRE de staff/: si una organizadora desactiva a
+// (equipo, coordinacion, caja, admin) y si está activa se leen SIEMPRE de staff/: si una organizadora desactiva a
 // alguien, pierde el acceso en todos sus dispositivos al instante. Pedidos y cobros nunca se borran;
 // los estados se escriben una sola vez.
 service cloud.firestore {
@@ -29,6 +29,11 @@ service cloud.firestore {
     function hasRole(cid, roles) { return isActiveMember(cid) && myStaff(cid).role in roles; }
     // caja: maneja la plata (cierre del día, stock, anular lo cobrado). Las organizadoras también.
     function isCaja(cid) { return hasRole(cid, ['caja', 'admin']); }
+    // coordinación: manda los pedidos a cocina (también la caja y las organizadoras)
+    function isCoord(cid) { return hasRole(cid, ['coordinacion', 'caja', 'admin']); }
+    // "solo la caja cobra" (por defecto, sí): la plata entra únicamente por la caja
+    function cobraCaja(cid) { return get(cantinaDoc(cid)).data.get('cobraCaja', true) != false; }
+    function canCharge(cid) { return isCaja(cid) || !cobraCaja(cid); }
     function isOwner(cid) { return signedIn() && get(cantinaDoc(cid)).data.ownerUid == request.auth.uid; }
     // organizadora: la dueña (también mientras arma la cantina) o alguien con permiso admin
     function isManager(cid) { return isOwner(cid) || hasRole(cid, ['admin']); }
@@ -65,13 +70,13 @@ service cloud.firestore {
       // una organizadora busca sus cantinas al entrar con Google desde otro celular
       allow list: if isGoogle() && resource.data.ownerUid == request.auth.uid;
       allow create: if canCreateCantinas()
-        && incoming().keys().hasOnly(['name', 'ownerUid', 'goal', 'alias', 'kitchenScreen', 'whatsapp', 'practice', 'createdAt'])
+        && incoming().keys().hasOnly(['name', 'ownerUid', 'goal', 'alias', 'kitchenScreen', 'whatsapp', 'practice', 'cobraCaja', 'coordina', 'createdAt'])
         && incoming().ownerUid == request.auth.uid
         && isName(incoming().name, 60) && isNum(incoming().goal) && incoming().goal >= 0
         && isText(incoming().alias, 80) && isTime(incoming().createdAt)
         && validCantinaOptions();
       allow update: if hasRole(cid, ['admin'])
-        && changedKeys().hasOnly(['name', 'goal', 'alias', 'kitchenScreen', 'whatsapp', 'practice'])
+        && changedKeys().hasOnly(['name', 'goal', 'alias', 'kitchenScreen', 'whatsapp', 'practice', 'cobraCaja', 'coordina'])
         && isName(incoming().name, 60) && isNum(incoming().goal) && incoming().goal >= 0
         && isText(incoming().alias, 80)
         && validCantinaOptions();
@@ -97,7 +102,7 @@ service cloud.firestore {
           && incoming().keys().hasAll(['name', 'role', 'letter', 'active'])
           && incoming().keys().hasOnly(['name', 'role', 'letter', 'active'])
           && isName(incoming().name, 40)
-          && incoming().role in ['equipo', 'caja', 'admin']
+          && incoming().role in ['equipo', 'coordinacion', 'caja', 'admin']
           && incoming().letter is string && incoming().letter.matches('^[A-Z]{1,3}$')
           && incoming().active is bool;
         allow delete: if false;
@@ -149,8 +154,8 @@ service cloud.firestore {
       match /payments/{payId} {
         allow read: if isActiveMember(cid);
         allow create: if isActiveMember(cid) && validPayment(cid);
-        // solo la caja anula un cobro (devolución o corrección) o marca una transferencia / MP como
-        // acreditada; nunca se borra
+        // solo la caja anula un cobro (devolución o corrección; anular un "a cuenta" borra la deuda) o marca
+        // una transferencia / MP como acreditada; nunca se borra
         allow update: if isCaja(cid) && (
           (changedKeys().hasOnly(['voidedAt', 'voidedBy']) && unset('voidedAt')
             && isTime(incoming().voidedAt) && incoming().voidedBy == myStaffId(cid))
@@ -208,7 +213,7 @@ service cloud.firestore {
           && incoming().jornada == jornada
           && incoming().keys().hasAll(['jornada', 'vendido', 'cobrado', 'pedidos', 'porProducto', 'porPersona', 'updatedAt'])
           && incoming().keys().hasOnly(['jornada', 'pedidos', 'anulados', 'cuentas', 'vendido', 'cobrado', 'porCobrar',
-               'ticketPromedio', 'gastos', 'gastosCaja', 'ganancia', 'porMedio', 'porLugar', 'porHora', 'porPersona',
+               'ticketPromedio', 'gastos', 'gastosCaja', 'ganancia', 'porMedio', 'porLugar', 'porHora', 'porPersona', 'cobrosDeuda', 'extras',
                'porProducto', 'porMesa', 'cierre', 'updatedAt'])
           && isNum(incoming().vendido) && isNum(incoming().cobrado) && isTime(incoming().updatedAt)
           && incoming().porProducto is list && incoming().porProducto.size() <= 500
@@ -251,6 +256,8 @@ service cloud.firestore {
       let d = incoming();
       return (!('kitchenScreen' in d) || d.kitchenScreen is bool)
         && (!('practice' in d) || d.practice is bool)
+        && (!('cobraCaja' in d) || d.cobraCaja is bool)
+        && (!('coordina' in d) || d.coordina is bool)
         && (!('whatsapp' in d) || (d.whatsapp is string && d.whatsapp.matches('^[0-9]{0,15}$')));
     }
 
@@ -284,8 +291,9 @@ service cloud.firestore {
     function validProduct() {
       let d = incoming();
       return d.keys().hasAll(['name', 'price', 'cat', 'station', 'stock', 'out', 'active'])
-        && d.keys().hasOnly(['name', 'price', 'cat', 'station', 'stock', 'out', 'active'])
+        && d.keys().hasOnly(['name', 'desc', 'price', 'cat', 'station', 'stock', 'out', 'active'])
         && isName(d.name, 60) && isNum(d.price) && d.price >= 0 && d.price <= 10000000
+        && (!('desc' in d) || isText(d.desc, 120))
         && isText(d.cat, 40) && d.station in ['cocina', 'directo']
         && d.stock is bool && d.out is bool && d.active is bool;
     }
@@ -294,7 +302,9 @@ service cloud.firestore {
       let d = incoming();
       let me = myStaffId(cid);
       return d.keys().hasAll(['jornada', 'code', 'seq', 'lugar', 'mesa', 'cliente', 'note', 'items', 'total', 'kitchen', 'by', 'byName', 'sentAt', 'done', 'closedAt'])
-        && d.keys().hasOnly(['jornada', 'code', 'seq', 'lugar', 'mesa', 'cliente', 'note', 'items', 'total', 'kitchen', 'by', 'byName', 'sentAt', 'done', 'closedAt', 'closedBy', 'readyAt', 'deliveredAt', 'practice'])
+        && d.keys().hasOnly(['jornada', 'code', 'seq', 'lugar', 'mesa', 'cliente', 'note', 'items', 'total', 'kitchen', 'by', 'byName', 'sentAt', 'done', 'closedAt', 'closedBy', 'readyAt', 'deliveredAt', 'coordAt', 'practice'])
+        // lo carga Coordinación: va directo a cocina
+        && (!('coordAt' in d) || (isTime(d.coordAt) && d.kitchen == true && isCoord(cid)))
         && practiceOk(cid)
         && d.by == me
         && isJornada(d.jornada) && isName(d.code, 12) && d.seq is int && d.seq > 0
@@ -311,7 +321,7 @@ service cloud.firestore {
               : (d.done == true && isTime(d.readyAt) && isTime(d.deliveredAt)))
         // la venta directa en caja se cobra en el momento: nace cerrada; mesas y para retirar nacen abiertos
         && (d.lugar == 'caja'
-              ? (isTime(d.closedAt) && d.closedBy == me)
+              ? (isTime(d.closedAt) && d.closedBy == me && canCharge(cid))
               : (d.closedAt == null && !('closedBy' in d)));
     }
 
@@ -325,12 +335,18 @@ service cloud.firestore {
         ) || (
           keys.hasOnly(['readyAt']) && unset('readyAt') && isTime(incoming().readyAt)
         ) || (
+          // coordinación lo manda a cocina
+          keys.hasOnly(['coordAt']) && unset('coordAt') && isTime(incoming().coordAt) && isCoord(cid)
+        ) || (
+          // el mozo pide la cuenta (la cobra la caja)
+          keys.hasOnly(['billAt']) && unset('billAt') && isTime(incoming().billAt) && existing().closedAt == null
+        ) || (
           // entregado en la mesa
           keys.hasOnly(['deliveredAt', 'done']) && unset('deliveredAt') && isTime(incoming().deliveredAt) && incoming().done == true
         ) || (
-          // mesa cobrada y cerrada
+          // mesa cobrada y cerrada (con "solo la caja cobra", solo la caja)
           keys.hasOnly(['closedAt', 'closedBy']) && existing().closedAt == null
-          && isTime(incoming().closedAt) && incoming().closedBy == me
+          && isTime(incoming().closedAt) && incoming().closedBy == me && canCharge(cid)
         ) || (
           // anulado, con motivo y quién lo anuló. Lo ya entregado o cobrado solo lo anula la caja.
           keys.hasOnly(['voidedAt', 'voidReason', 'voidedBy', 'done', 'closedAt', 'closedBy']) && unset('voidedAt')
@@ -346,14 +362,22 @@ service cloud.firestore {
     function validPayment(cid) {
       let d = incoming();
       return d.keys().hasAll(['jornada', 'orderIds', 'label', 'lugar', 'amount', 'method', 'by', 'byName', 'at'])
-        && d.keys().hasOnly(['jornada', 'orderIds', 'label', 'lugar', 'amount', 'method', 'received', 'by', 'byName', 'at', 'practice'])
+        && d.keys().hasOnly(['jornada', 'orderIds', 'label', 'lugar', 'amount', 'method', 'received', 'deudor', 'tel', 'deuda', 'by', 'byName', 'at', 'practice'])
         && practiceOk(cid)
+        && canCharge(cid)
         && isJornada(d.jornada)
         && d.orderIds is list && d.orderIds.size() > 0 && d.orderIds.size() <= 60
         && isName(d.label, 60) && d.lugar in ['mesa', 'caja', 'retirar']
         && isNum(d.amount) && d.amount > 0 && d.amount <= 10000000
-        && d.method in ['efectivo', 'transferencia', 'mp']
-        && (!('received' in d) || (isNum(d.received) && d.received >= d.amount))
+        && d.method in ['efectivo', 'transferencia', 'mp', 'cuenta']
+        && (!('received' in d) || (d.method == 'efectivo' && isNum(d.received) && d.received >= d.amount))
+        // a cuenta: queda anotado a nombre de alguien, con su teléfono
+        && (d.method == 'cuenta'
+              ? (isName(d.deudor, 40) && isName(d.tel, 25) && !('deuda' in d))
+              : (!('deudor' in d) && !('tel' in d)))
+        // cobro de una deuda: lo hace la caja, con plata, sobre un cobro "a cuenta" que existe
+        && (!('deuda' in d) || (isCaja(cid) && isId(d.deuda)
+              && get(/databases/$(database)/documents/cantinas/$(cid)/payments/$(d.deuda)).data.method == 'cuenta'))
         && d.by == myStaffId(cid) && isName(d.byName, 40) && isTime(d.at);
     }
   }

@@ -6,12 +6,13 @@ import {
 } from 'firebase/auth';
 import {
   clearIndexedDbPersistence, collection, deleteDoc, doc, getDoc, getDocs, getDocsFromServer, limit, orderBy, query, setDoc, terminate, updateDoc,
-  waitForPendingWrites, where, writeBatch,
+  waitForPendingWrites, where, writeBatch, type Query,
 } from 'firebase/firestore';
 import { lugarLabel } from '../domain/orders';
 import { MENU_TEMPLATE } from '../domain/template';
 import type { DaySummary } from '../domain/reports';
 import type { Gasto, Lugar, Order, PayMethod, Payment, Product, Role, Staff, StockDay } from '../domain/types';
+import type { Debt } from '../domain/payments';
 import { now } from '../lib/clock';
 import { notify } from '../lib/notify';
 import { toCantina, toOrder, toPayment, toResumen, toStockDay, type Cierre, type Resumen } from './converters';
@@ -157,7 +158,10 @@ export async function createCantina(input: { name: string; ownerName: string; le
     const cid = cantinaRef.id;
     // en orden y esperando al servidor: cada paso lo autorizan las reglas según el anterior
     await confirmed(
-      setDoc(cantinaRef, { name: input.name, ownerUid: user.uid, goal: 0, alias: '', kitchenScreen: true, whatsapp: '', practice: false, createdAt: now() }),
+      setDoc(cantinaRef, {
+        name: input.name, ownerUid: user.uid, goal: 0, alias: '', kitchenScreen: true, whatsapp: '', practice: false,
+        cobraCaja: true, coordina: false, createdAt: now(),
+      }),
     );
     const staffRef = doc(col(cid, 'staff'));
     await confirmed(setDoc(staffRef, { name: input.ownerName, role: 'admin', letter: input.letter, active: true }));
@@ -232,6 +236,19 @@ export function markStage(cid: string, o: Order, field: 'prepAt' | 'readyAt'): v
   background(updateDoc(ref(cid, 'orders', o.id), { [field]: now() }), `actualizar el pedido ${o.code}`);
 }
 
+/** Coordinación manda el pedido a cocina. */
+export function sendToKitchen(cid: string, o: Order): void {
+  background(updateDoc(ref(cid, 'orders', o.id), { coordAt: now() }), `mandar a cocina ${o.code}`);
+}
+
+/** El mozo pide la cuenta de la mesa: le llega a la caja, que la cobra. */
+export function requestBill(cid: string, orders: Order[]): void {
+  const batch = writeBatch(db);
+  const t = now();
+  for (const o of orders) if (!o.billAt && o.closedAt === null) batch.update(ref(cid, 'orders', o.id), { billAt: t });
+  background(batch.commit(), 'pedir la cuenta');
+}
+
 export function markDelivered(cid: string, o: Order): void {
   background(updateDoc(ref(cid, 'orders', o.id), { deliveredAt: now(), done: true }), `marcar entregado ${o.code}`);
 }
@@ -248,15 +265,35 @@ export interface PaymentPart {
   amount: number;
   method: PayMethod;
   received?: number;
+  /** A cuenta: nombre y teléfono de quien queda debiendo. */
+  deudor?: string;
+  tel?: string;
 }
 
 type Who = Pick<Staff, 'id' | 'name'>;
 
 function paymentDoc(jornada: string, orderIds: string[], label: string, lugar: Lugar, part: PaymentPart, by: Who, at: number, practice = false): Omit<Payment, 'id'> {
   const p: Omit<Payment, 'id'> = { jornada, orderIds, label, lugar, amount: part.amount, method: part.method, by: by.id, byName: by.name, at };
-  if (part.received !== undefined) p.received = part.received;
+  if (part.received !== undefined && part.method === 'efectivo') p.received = part.received;
+  if (part.method === 'cuenta') {
+    p.deudor = (part.deudor ?? '').trim().slice(0, 40);
+    p.tel = (part.tel ?? '').trim().slice(0, 25);
+  }
   if (practice) p.practice = true;
   return p;
+}
+
+/** Cobrar (todo o una parte de) una deuda anotada. Cuenta como plata del día en que se cobra. */
+export function collectDebt(cid: string, input: { debt: Debt; amount: number; method: PayMethod; received?: number; jornada: string; by: Who; practice?: boolean }): void {
+  const o = input.debt.origin;
+  const p = paymentDoc(input.jornada, o.orderIds, `Deuda · ${o.deudor ?? ''}`.slice(0, 60), o.lugar, { amount: input.amount, method: input.method, received: input.received }, input.by, now(), input.practice);
+  p.deuda = o.id;
+  background(setDoc(doc(col(cid, 'payments')), p), `cobrar la deuda de ${o.deudor ?? ''}`);
+}
+
+/** Todos los cobros "a cuenta" y los cobros de deudas (de todas las jornadas), para Anotados. */
+export function debtQueries(cid: string): [Query, Query] {
+  return [query(col(cid, 'payments'), where('method', '==', 'cuenta')), query(col(cid, 'payments'), where('deuda', '!=', null))];
 }
 
 /**
@@ -388,7 +425,7 @@ export function renameCategory(cid: string, productIds: string[], cat: string): 
 export interface PublicMenu {
   name: string;
   whatsapp: string;
-  items: Array<{ id: string; n: string; p: number; c: string; o: boolean }>;
+  items: Array<{ id: string; n: string; p: number; c: string; o: boolean; d?: string }>;
 }
 
 export function publishPublicMenu(cid: string, menu: PublicMenu): Promise<void> {
@@ -396,9 +433,11 @@ export function publishPublicMenu(cid: string, menu: PublicMenu): Promise<void> 
 }
 
 export function importProducts(cid: string, list: Array<Omit<Product, 'id'>>): void {
-  const batch = writeBatch(db);
-  for (const p of list) batch.set(doc(col(cid, 'products')), p);
-  background(batch.commit(), 'importar los productos');
+  for (let i = 0; i < list.length; i += 400) {
+    const batch = writeBatch(db);
+    for (const p of list.slice(i, i + 400)) batch.set(doc(col(cid, 'products')), p);
+    background(batch.commit(), 'importar los productos');
+  }
 }
 
 // ---------------------------------------------------------------- equipo
@@ -467,7 +506,10 @@ export function removeMember(cid: string, uid: string): void {
   background(deleteDoc(ref(cid, 'members', uid)), 'quitar el acceso');
 }
 
-export function saveSettings(cid: string, s: Partial<{ name: string; alias: string; goal: number; kitchenScreen: boolean; whatsapp: string; practice: boolean }>): void {
+export function saveSettings(
+  cid: string,
+  s: Partial<{ name: string; alias: string; goal: number; kitchenScreen: boolean; whatsapp: string; practice: boolean; cobraCaja: boolean; coordina: boolean }>,
+): void {
   background(updateDoc(doc(db, 'cantinas', cid), s), 'guardar los ajustes');
 }
 

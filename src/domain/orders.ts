@@ -1,5 +1,5 @@
 import { minutesSince } from './jornada';
-import type { Lugar, Order, OrderItem, OrderStatus, Product, Role, Staff } from './types';
+import type { Cantina, Lugar, Order, OrderItem, OrderStatus, Product, Role, Staff } from './types';
 
 /** Minutos a partir de los cuales un pedido sin terminar se marca como demorado. */
 export const LATE_MIN = 10;
@@ -119,6 +119,8 @@ export interface NewOrderInput {
   useKitchen?: boolean;
   /** La cantina está en modo práctica. */
   practice?: boolean;
+  /** Lo carga Coordinación (con coordinación prendida): va directo a cocina, sin esperar. */
+  coordinated?: boolean;
 }
 
 export function buildOrder(input: NewOrderInput): Omit<Order, 'id'> {
@@ -152,12 +154,23 @@ export function buildOrder(input: NewOrderInput): Omit<Order, 'id'> {
     order.closedBy = input.staff.id;
   }
   if (input.practice) order.practice = true;
+  if (kitchen && input.coordinated) order.coordAt = input.now;
   return order;
 }
 
 // ---------- Qué puede hacer cada uno (espejo de firestore.rules, para mostrar los botones) ----------
 
 export const isCajaRole = (role: Role) => role === 'caja' || role === 'admin';
+
+/** Puede mandar pedidos a cocina cuando la cantina trabaja con coordinación. */
+export const isCoordRole = (role: Role) => role === 'coordinacion' || isCajaRole(role);
+
+/** Puede cobrar: con "solo la caja cobra" (lo normal en el Poli), solo Cantina / Caja y Administración. */
+export const canCharge = (role: Role, cantina: Pick<Cantina, 'cobraCaja'> | null) => isCajaRole(role) || cantina?.cobraCaja === false;
+
+/** Con coordinación prendida, un pedido con comida espera que Coordinación lo mande a cocina. */
+export const waitsCoord = (o: Order, cantina: Pick<Cantina, 'coordina'> | null) =>
+  cantina?.coordina === true && o.kitchen && !o.coordAt && orderStatus(o) === 'nuevo';
 
 export const canStart = (o: Order) => o.kitchen && orderStatus(o) === 'nuevo';
 

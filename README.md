@@ -1,4 +1,4 @@
-# Cantina
+# Cantina Poli · Grupo Uno
 
 App para cantinas que juntan plata para el viaje de egresados (hecha para el viaje a Bariloche, sirve para
 cualquier grupo y para los años que vienen): mesas, cocina, caja, pedidos por WhatsApp, stock, gastos y
@@ -6,15 +6,18 @@ reportes. Se usa desde el celular, varias personas a la vez, y **sigue funcionan
 
 - **App:** https://cantina-del-poli.web.app
 - **Consola de Firebase:** https://console.firebase.google.com/project/cantina-del-poli/overview
-- **Cómo se usa** (para la organizadora y el equipo): [GUIA.md](GUIA.md)
+- **Cómo se usa** (para administración y el equipo): [GUIA.md](GUIA.md)
+- **Publicar y entregar, paso a paso:** [ENTREGA.md](ENTREGA.md)
+- **Reglas del negocio y contexto para seguir desarrollando:** [CLAUDE.md](CLAUDE.md)
 
 ## Qué hace
 
 | Puesto | Qué hace |
 |---|---|
-| 🍽️ **Mozo/a** | Abre mesas, les suma pedidos, los manda a cocina, los entrega, cobra (efectivo con vuelto, transferencia o MP) y cierra la mesa. En **Mi caja** ve cuánto efectivo tiene que rendir. |
+| 🍽️ **Mozo/a** | Abre mesas, les suma pedidos, los manda a cocina (o a coordinación), los entrega y **pide la cuenta**: no cobra (toda la plata entra por la caja; se puede cambiar en Ajustes). En **Mis mesas** ve lo que cargó y qué ya se cobró. |
+| 📋 **Coordinación** | Recibe los pedidos de comida y los manda a cocina, ve lo listo para entregar, las cuentas pedidas y los encargues. Opcional (Ajustes). |
 | 🍳 **Cocina** | Ve solo lo que hay que cocinar (Nuevos → En preparación → Listos), suena con cada pedido, marca agotados y avisa faltantes. Es opcional: si la cocina no tiene celular, los pedidos van directo a la cuenta. |
-| 💰 **Caja** | Venta directa (una botella de agua), pedidos para retirar (con aviso por WhatsApp), todas las mesas, gastos, transferencias por verificar, rendición por persona, cierre de caja, stock, reportes y la carta. |
+| 💰 **Cantina (caja)** | Toda la plata: cobra las mesas (efectivo, transferencia o **a cuenta**), venta directa, **encargues** para retirar (también de otros días), **ingresos extra** (pileta, entradas…), **Anotados** (quién debe, llamar, WhatsApp, cobrar), gastos, transferencias por verificar, **control** vendido = plata, cierre de caja, stock, reportes y la carta. |
 
 Además:
 

@@ -4,7 +4,7 @@
 import { formatJornada, hhmm } from '../../domain/jornada';
 import { STATUS_LABEL, lugarLabel, orderStatus } from '../../domain/orders';
 import { METHOD_LABEL, paidByOrder } from '../../domain/payments';
-import { aggregate, type DaySummary } from '../../domain/reports';
+import { aggregate, controlDiff, type DaySummary } from '../../domain/reports';
 import type { Gasto, Order, Payment } from '../../domain/types';
 import type { SheetData } from 'write-excel-file/browser';
 
@@ -40,13 +40,17 @@ export async function downloadExcel(input: {
     ['Pedidos anulados', r.anulados],
     ['Total vendido ($)', r.vendido],
     ['Total cobrado ($)', r.cobrado],
+    ['  de eso, cobros de deudas ($)', r.cobrosDeuda],
+    ['Anotado a cuenta ($)', r.porMedio.cuenta],
+    ['Pileta y otros ingresos ($)', r.extras],
+    ['Control: vendido − (cobrado − deudas + a cuenta + sin cobrar) ($)', controlDiff(r)],
     ['Gastos ($)', r.gastos],
     ['Ganancia: cobrado − gastos ($)', r.ganancia],
     ['Falta cobrar ($)', r.porCobrar],
     ['Promedio por cuenta ($)', r.ticketPromedio],
     ['Efectivo ($)', r.porMedio.efectivo],
     ['Transferencia ($)', r.porMedio.transferencia],
-    ['Mercado Pago ($)', r.porMedio.mp],
+    ...(r.porMedio.mp ? [['Mercado Pago ($)', r.porMedio.mp]] : []),
     ['Vendido en mesas ($)', r.porLugar.mesa],
     ['Venta directa en caja ($)', r.porLugar.caja],
     ['Pedidos para retirar ($)', r.porLugar.retirar],
@@ -57,8 +61,8 @@ export async function downloadExcel(input: {
   ];
   const productos = [head('Producto', 'Unidades', 'Total ($)'), ...r.porProducto.map((p) => [p.name, p.qty, p.total])];
   const personas = [
-    head('Persona', 'Pedidos tomados', 'Vendido ($)', 'Cobró efectivo ($)', 'Cobró transferencia ($)', 'Cobró MP ($)'),
-    ...r.porPersona.map((p) => [p.name, p.pedidos, p.vendido, p.efectivo, p.transferencia, p.mp]),
+    head('Persona', 'Pedidos tomados', 'Vendido ($)', 'Cobró efectivo ($)', 'Cobró transferencia ($)', 'Cobró MP ($)', 'Anotó a cuenta ($)'),
+    ...r.porPersona.map((p) => [p.name, p.pedidos, p.vendido, p.efectivo, p.transferencia, p.mp, p.cuenta]),
   ];
   const mesas = [head('Mesa', 'Pedidos', 'Vendido ($)'), ...r.porMesa.map((m) => [m.mesa, m.pedidos, m.total])];
 
@@ -66,7 +70,7 @@ export async function downloadExcel(input: {
     { data: resumen, sheet: 'Resumen', columns: widths(32, 24) },
     { data: porDia, sheet: 'Por día', columns: widths(14, 10, 14, 14, 14), stickyRowsCount: 1 },
     { data: productos, sheet: 'Productos', columns: widths(32, 10, 14), stickyRowsCount: 1 },
-    { data: personas, sheet: 'Rendición', columns: widths(20, 16, 14, 18, 22, 14), stickyRowsCount: 1 },
+    { data: personas, sheet: 'Rendición', columns: widths(20, 16, 14, 18, 22, 14, 16), stickyRowsCount: 1 },
     { data: mesas, sheet: 'Por mesa', columns: widths(8, 10, 14), stickyRowsCount: 1 },
   ];
 
@@ -90,13 +94,17 @@ export async function downloadExcel(input: {
     });
     sheets.push({
       data: [
-        head('Hora', 'Cuenta', 'Cobró', 'Medio', 'Monto ($)', 'Recibido ($)', 'Verificado', 'Anulado'),
+        head('Hora', 'Cuenta', 'Cobró', 'Medio', 'Monto ($)', 'Recibido ($)', 'Verificado', 'Anulado', 'Deudor', 'Teléfono'),
         ...[...payments]
           .sort((a, b) => a.at - b.at)
-          .map((p) => [hhmm(p.at), p.label, p.byName, METHOD_LABEL[p.method], p.amount, p.received ?? null, p.method === 'efectivo' ? '' : p.verifiedAt ? 'Sí' : 'No', p.voidedAt ? 'Sí' : '']),
+          .map((p) => [
+            hhmm(p.at), p.label, p.byName, METHOD_LABEL[p.method], p.amount, p.received ?? null,
+            p.method === 'transferencia' || p.method === 'mp' ? (p.verifiedAt ? 'Sí' : 'No') : '',
+            p.voidedAt ? 'Sí' : '', p.deudor ?? '', p.tel ?? '',
+          ]),
       ],
       sheet: 'Cobros',
-      columns: widths(7, 22, 14, 15, 11, 12, 10, 8),
+      columns: widths(7, 22, 14, 15, 11, 12, 10, 8, 20, 14),
       stickyRowsCount: 1,
     });
   }

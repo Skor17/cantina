@@ -9,8 +9,8 @@ const str = (v: unknown, def = '') => (typeof v === 'string' ? v : def);
 const num = (v: unknown, def = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : def);
 const optNum = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 const optStr = (v: unknown) => (typeof v === 'string' ? v : undefined);
-const ROLES: Role[] = ['equipo', 'caja', 'admin'];
-const METHODS: PayMethod[] = ['efectivo', 'transferencia', 'mp'];
+const ROLES: Role[] = ['equipo', 'coordinacion', 'caja', 'admin'];
+const METHODS: PayMethod[] = ['efectivo', 'transferencia', 'mp', 'cuenta'];
 const LUGARES: Lugar[] = ['mesa', 'caja', 'retirar'];
 
 export function toCantina(id: string, d: DocumentData | undefined): Cantina | null {
@@ -18,6 +18,8 @@ export function toCantina(id: string, d: DocumentData | undefined): Cantina | nu
   return {
     id, name: d.name, ownerUid: str(d.ownerUid), goal: num(d.goal), alias: str(d.alias),
     kitchenScreen: d.kitchenScreen !== false, whatsapp: str(d.whatsapp).replace(/\D/g, ''), practice: d.practice === true,
+    // en el Poli la plata entra solo por la caja: si la cantina no lo dice, es así
+    cobraCaja: d.cobraCaja !== false, coordina: d.coordina === true,
     createdAt: num(d.createdAt),
   };
 }
@@ -32,6 +34,7 @@ export function toProduct(id: string, d: DocumentData): Product | null {
   return {
     id,
     name: d.name,
+    ...(typeof d.desc === 'string' && d.desc ? { desc: d.desc.slice(0, 120) } : {}),
     price: num(d.price),
     cat: str(d.cat) || DEFAULT_CATEGORY,
     station: d.station === 'directo' ? 'directo' : 'cocina',
@@ -80,6 +83,7 @@ export function toOrder(id: string, d: DocumentData): Order | null {
     by: str(d.by),
     byName: str(d.byName, '(sin nombre)'),
     sentAt: d.sentAt,
+    coordAt: optNum(d.coordAt),
     prepAt: optNum(d.prepAt),
     readyAt: optNum(d.readyAt),
     deliveredAt: optNum(d.deliveredAt),
@@ -89,6 +93,7 @@ export function toOrder(id: string, d: DocumentData): Order | null {
     done: d.done === true,
     closedAt: optNum(d.closedAt) ?? null,
     closedBy: optStr(d.closedBy),
+    billAt: optNum(d.billAt),
     practice: d.practice === true ? true : undefined,
   };
 }
@@ -104,6 +109,9 @@ export function toPayment(id: string, d: DocumentData): Payment | null {
     amount: d.amount,
     method: d.method,
     received: optNum(d.received),
+    deudor: optStr(d.deudor),
+    tel: optStr(d.tel),
+    deuda: optStr(d.deuda),
     by: str(d.by),
     byName: str(d.byName, '(sin nombre)'),
     at: num(d.at),
@@ -172,17 +180,19 @@ export function toResumen(id: string, d: DocumentData): Resumen | null {
     cuentas: num(d.cuentas),
     vendido: num(d.vendido),
     cobrado: num(d.cobrado),
+    cobrosDeuda: num(d.cobrosDeuda),
+    extras: num(d.extras),
     porCobrar: num(d.porCobrar),
     ticketPromedio: num(d.ticketPromedio),
     gastos: num(d.gastos),
     gastosCaja: num(d.gastosCaja),
     ganancia: typeof d.ganancia === 'number' ? d.ganancia : num(d.cobrado) - num(d.gastos),
-    porMedio: { efectivo: num(medio.efectivo), transferencia: num(medio.transferencia), mp: num(medio.mp) },
+    porMedio: { efectivo: num(medio.efectivo), transferencia: num(medio.transferencia), mp: num(medio.mp), cuenta: num(medio.cuenta) },
     porLugar: { mesa: num(lugar.mesa), caja: num(lugar.caja), retirar: num(lugar.retirar) },
     porHora: numArray(d.porHora, 24),
     porPersona: arr(d.porPersona, (p) => ({
       staffId: str(p.staffId), name: str(p.name), pedidos: num(p.pedidos), vendido: num(p.vendido),
-      efectivo: num(p.efectivo), transferencia: num(p.transferencia), mp: num(p.mp),
+      efectivo: num(p.efectivo), transferencia: num(p.transferencia), mp: num(p.mp), cuenta: num(p.cuenta),
     })),
     porProducto: arr(d.porProducto, (p) => ({ pid: str(p.pid), name: str(p.name), qty: num(p.qty), total: num(p.total) })),
     porMesa: arr(d.porMesa, (m) => ({ mesa: num(m.mesa), pedidos: num(m.pedidos), total: num(m.total) })),

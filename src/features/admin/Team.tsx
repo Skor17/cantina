@@ -11,10 +11,13 @@ import { Btn, Field, SectionTitle, Sheet, inputClass } from '../../ui/kit';
 import { letterFor } from '../onboarding/Onboarding';
 
 const ROLES: Array<{ id: Role; label: string; help: string }> = [
-  { id: 'equipo', label: 'Equipo', help: 'Mozo/a o cocina (elige el puesto al entrar).' },
-  { id: 'caja', label: 'Caja', help: 'Además maneja la caja: ventas, pedidos para retirar, todas las mesas, gastos, cierre del día, stock, reportes y la carta.' },
-  { id: 'admin', label: 'Organizadora', help: 'Todo, más el equipo y los ajustes. Entra con su cuenta de Google.' },
+  { id: 'equipo', label: '🍽️ Mozo/a · Cocina', help: 'Toma pedidos en las mesas o cocina (elige el puesto al entrar). No cobra: pide la cuenta y cobra la caja.' },
+  { id: 'coordinacion', label: '📋 Coordinación', help: 'Recibe los pedidos de comida y los manda a preparar; ve lo que está listo, las cuentas pedidas y los encargues. También puede tomar pedidos.' },
+  { id: 'caja', label: '💰 Cantina (caja)', help: 'Toda la plata: cobra las mesas, ventas directas, encargues, pileta, anotados (a cuenta), gastos, cierre del día, stock, reportes y la carta.' },
+  { id: 'admin', label: '⭐ Administración', help: 'Todo, más el equipo y los ajustes. Entra con su cuenta de Google.' },
 ];
+/** PIN con el que arranca cada persona nueva (lo pidieron así; igual hace falta el link personal para entrar). */
+const DEFAULT_PIN = '1234';
 const roleLabel = (r: Role) => ROLES.find((x) => x.id === r)?.label ?? r;
 
 /** Mensaje para mandarle a cada persona por WhatsApp: qué hacer, paso a paso, para alguien que nunca usó la app. */
@@ -70,6 +73,14 @@ export function Team() {
       <Btn className="mb-2 w-full" onClick={() => setEditing({ person: null })}>
         + Agregar persona
       </Btn>
+      <button
+        type="button"
+        aria-label="Agregar persona"
+        onClick={() => setEditing({ person: null })}
+        className="fixed right-4 bottom-24 z-20 flex h-16 w-16 items-center justify-center rounded-full bg-brand text-4xl font-bold text-white shadow-lg active:scale-95"
+      >
+        +
+      </button>
       <div className="rounded-2xl bg-white">
         {sorted.map((s) => (
           <div key={s.id} className={`flex items-center gap-2 border-b border-line p-2 last:border-0 ${s.active ? '' : 'opacity-50'}`}>
@@ -174,7 +185,7 @@ function StaffSheet({
   const [name, setName] = useState(person?.name ?? '');
   const [role, setRole] = useState<Role>(person?.role ?? 'equipo');
   const [letter, setLetter] = useState(person?.letter ?? '');
-  const [pin, setPin] = useState(secret.pin ?? randomPin());
+  const [pin, setPin] = useState(secret.pin ?? DEFAULT_PIN);
   const [email, setEmail] = useState(secret.email ?? '');
   // nadie se saca a sí misma el rol de organizadora ni se desactiva (quedaría afuera)
   const isSelf = !!person && person.id === me?.id;
@@ -237,7 +248,7 @@ function StaffSheet({
             }}
           />
         </Field>
-        <div className="grid grid-cols-3 gap-1 rounded-2xl bg-white p-1">
+        <div className="grid grid-cols-2 gap-1 rounded-2xl bg-white p-1">
           {ROLES.map((r) => (
             <button key={r.id} type="button" disabled={isSelf} onClick={() => setRole(r.id)} className={`rounded-xl py-3 text-sm font-bold ${role === r.id ? 'bg-ink text-white' : 'text-mut'}`}>
               {r.label}
@@ -253,7 +264,7 @@ function StaffSheet({
             <input className={inputClass} type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="nombre@gmail.com" />
           </Field>
         ) : (
-          <Field label="PIN (4 números, se lo decís a la persona)">
+          <Field label={`PIN (4 números; arranca en ${DEFAULT_PIN}, "Otro" pone uno al azar)`}>
             <div className="flex gap-2">
               <input className={inputClass} inputMode="numeric" value={pin} maxLength={4} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))} />
               <Btn variant="ghost" onClick={() => setPin(randomPin())}>

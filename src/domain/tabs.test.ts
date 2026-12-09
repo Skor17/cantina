@@ -54,3 +54,14 @@ describe('mesas abiertas', () => {
     ]);
   });
 });
+
+describe('pedir la cuenta', () => {
+  it('la mesa muestra la última vez que pidieron la cuenta', () => {
+    const x = o('mesa', 9, [['Pizza', 9000, 1]], { billAt: T + 5 });
+    const y = o('mesa', 9, [['Gaseosa', 2000, 1]], { billAt: T + 9 });
+    const z = o('mesa', 10, [['Papas', 3000, 1]]);
+    const tabs = openTabs([x, y, z], []);
+    expect(tabs.find((t) => t.mesa === 9)?.billAt).toBe(T + 9);
+    expect(tabs.find((t) => t.mesa === 10)?.billAt).toBeNull();
+  });
+});

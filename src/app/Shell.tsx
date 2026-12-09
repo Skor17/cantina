@@ -3,19 +3,22 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { compareProducts } from '../domain/categories';
-import { lugarLabel, orderStatus } from '../domain/orders';
+import { canCharge, lugarLabel, orderStatus, waitsCoord } from '../domain/orders';
+import { debtorsFrom } from '../domain/payments';
 import type { Puesto, Role } from '../domain/types';
 import { leaveCantina, publishPublicMenu, type PublicMenu } from '../data/actions';
 import { puestosFor } from '../data/session';
 import { useCantina } from '../data/store';
 import { Mas } from '../features/admin/Admin';
 import { ensureResumenes } from '../features/admin/Reportes';
+import { Anotados } from '../features/caja/Anotados';
 import { CajaHoy } from '../features/caja/CajaHoy';
 import { Stock } from '../features/caja/Stock';
 import { Venta, pendingPickups } from '../features/caja/Venta';
 import { Kitchen } from '../features/cocina/Kitchen';
+import { Coordinacion } from '../features/coordinacion/Coordinacion';
 import { Mesas } from '../features/mesas/Mesas';
-import { MiCaja } from '../features/mesas/MiCaja';
+import { MiCaja, MisMesas } from '../features/mesas/MiCaja';
 import { HelpSheet, InstallCard } from '../features/shared/Ayuda';
 import { FaltanteSheet } from '../features/shared/Faltante';
 import { beep, isSoundOn, setSound, unlockAudio } from '../lib/alerts';
@@ -25,17 +28,20 @@ import { readJSON, writeJSON } from '../lib/storage';
 import { notify } from '../lib/notify';
 import { plural } from '../lib/text';
 import { usePersisted } from '../lib/usePersisted';
+import { Logo } from '../ui/Brand';
 import { Btn, Sheet } from '../ui/kit';
 
 export const PUESTO_INFO: Record<Puesto, { icon: string; title: string; help: string }> = {
-  mesas: { icon: '🍽️', title: 'Mozo/a', help: 'Abrís mesas, les cargás pedidos, los mandás a cocina y cobrás.' },
+  mesas: { icon: '🍽️', title: 'Mozo/a', help: 'Abrís mesas, les cargás pedidos y pedís la cuenta cuando la mesa quiere pagar.' },
+  coordinacion: { icon: '📋', title: 'Coordinación', help: 'Recibís los pedidos de comida, los mandás a preparar y controlás que salgan.' },
   cocina: { icon: '🍳', title: 'Cocina', help: 'Ves los pedidos que hay que preparar y avisás cuando están listos.' },
-  caja: { icon: '💰', title: 'Caja', help: 'Vendés directo (una botella de agua), cargás pedidos para retirar (WhatsApp), ves todas las mesas y la plata del día, y cerrás la caja.' },
+  caja: { icon: '💰', title: 'Cantina (caja)', help: 'Toda la plata pasa por acá: cobrás las mesas, vendés directo, encargues, pileta, anotados y cerrás la caja.' },
 };
-const ROLE_LABEL: Record<Role, string> = { equipo: 'Equipo', caja: 'Caja', admin: 'Organizadora' };
+export const ROLE_LABEL: Record<Role, string> = { equipo: 'Mozo/a y cocina', coordinacion: 'Coordinación', caja: 'Cantina (caja)', admin: 'Administración' };
 
 interface TabDef {
   id: string;
+  icon: string;
   label: string;
   badge?: number;
   el: ReactNode;
@@ -104,7 +110,7 @@ export function PuestoPicker({ allowed, onPick }: { allowed: Puesto[]; onPick: (
 }
 
 function PuestoShell({ puesto, onPuesto, onLeave }: { puesto: Puesto; onPuesto: (p: Puesto) => void; onLeave: () => void }) {
-  const { me, cantina, sync, orders, faltantes, tabs: openTabs, session, jornada } = useCantina();
+  const { me, cantina, sync, orders, faltantes, tabs: openTabs, session, jornada, debts, olderPickups } = useCantina();
   const [menuOpen, setMenuOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [installHidden, setInstallHidden] = usePersisted<boolean>('cantina-instalar-oculto', false);
@@ -127,19 +133,28 @@ function PuestoShell({ puesto, onPuesto, onLeave }: { puesto: Puesto; onPuesto: 
 
   const myReady = orders.filter((o) => o.by === me?.id && o.lugar === 'mesa' && orderStatus(o) === 'listo').length;
   const allReady = orders.filter((o) => o.lugar === 'mesa' && orderStatus(o) === 'listo').length;
-  const pickupsReady = pendingPickups(orders).filter((o) => orderStatus(o) === 'listo').length;
+  const pickupsReady = pendingPickups([...orders, ...olderPickups]).filter((o) => orderStatus(o) === 'listo').length;
+  const billsAsked = openTabs.filter((t) => t.billAt).length;
+  const toCoord = orders.filter((o) => waitsCoord(o, cantina)).length;
+  const mozoCobra = me ? canCharge(me.role, cantina) : false;
+  const debtors = debtorsFrom(debts).filter((d) => d.saldo > 0).length;
   const tabsByPuesto: Record<Puesto, TabDef[]> = {
     mesas: [
-      { id: 'mesas', label: '🍽️ Mesas', badge: myReady, el: <Mesas defaultScope="mine" /> },
-      { id: 'micaja', label: '💵 Mi caja', el: <MiCaja /> },
+      { id: 'mesas', icon: '🍽️', label: 'Mesas', badge: myReady, el: <Mesas defaultScope="mine" /> },
+      mozoCobra ? { id: 'micaja', icon: '💵', label: 'Mi caja', el: <MiCaja /> } : { id: 'mismesas', icon: '📋', label: 'Mis mesas', el: <MisMesas /> },
     ],
-    cocina: [{ id: 'cocina', label: '🍳 Cocina', el: <Kitchen /> }],
+    coordinacion: [
+      { id: 'coord', icon: '📋', label: 'Coordinación', badge: toCoord || allReady || undefined, el: <Coordinacion /> },
+      { id: 'mesas', icon: '🍽️', label: 'Mesas', el: <Mesas defaultScope="all" /> },
+    ],
+    cocina: [{ id: 'cocina', icon: '🍳', label: 'Cocina', el: <Kitchen /> }],
     caja: [
-      { id: 'mesas', label: '🍽️ Mesas', badge: allReady || undefined, el: <Mesas defaultScope="all" /> },
-      { id: 'vender', label: '🛒 Vender', badge: pickupsReady || undefined, el: <Venta /> },
-      { id: 'hoy', label: '💰 Hoy', badge: openTabs.length || undefined, el: <CajaHoy /> },
-      { id: 'stock', label: '📦 Stock', badge: faltantes.length, el: <Stock /> },
-      { id: 'mas', label: '📊 Más', el: <Mas /> },
+      { id: 'mesas', icon: '🍽️', label: 'Mesas', badge: billsAsked || allReady || undefined, el: <Mesas defaultScope="all" /> },
+      { id: 'vender', icon: '🛒', label: 'Vender', badge: pickupsReady || undefined, el: <Venta /> },
+      { id: 'hoy', icon: '💰', label: 'Hoy', badge: openTabs.length || undefined, el: <CajaHoy /> },
+      { id: 'anotados', icon: '📒', label: 'Anotados', badge: debtors || undefined, el: <Anotados /> },
+      { id: 'stock', icon: '📦', label: 'Stock', badge: faltantes.length, el: <Stock /> },
+      { id: 'mas', icon: '📊', label: 'Más', el: <Mas /> },
     ],
   };
   const tabs = tabsByPuesto[puesto];
@@ -165,7 +180,10 @@ function PuestoShell({ puesto, onPuesto, onLeave }: { puesto: Puesto; onPuesto: 
 
   return (
     <div className="min-h-dvh">
-      <header className={`${header} sticky top-0 z-30 flex h-[3.6rem] items-center gap-2 px-3 text-white`}>
+      <header className={`${header} franja-bottom sticky top-0 z-30 flex h-[3.6rem] items-center gap-2 px-3 text-white`}>
+        <span className="flex h-10 w-12 flex-none items-center justify-center rounded-lg bg-white p-0.5">
+          <Logo className="max-h-full w-auto" />
+        </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 text-lg leading-tight font-bold">
             <span className="truncate">{cantina?.name ?? 'Cantina'}</span>
@@ -182,7 +200,7 @@ function PuestoShell({ puesto, onPuesto, onLeave }: { puesto: Puesto; onPuesto: 
         <div className="bg-yellow-300 px-3 py-2 text-center text-sm font-bold text-ink">🧪 MODO PRÁCTICA · lo que cargues no cuenta en ventas ni en la caja</div>
       )}
 
-      <main className={`mx-auto max-w-5xl px-3 pt-3 ${tabs.length > 1 ? 'pb-28' : 'pb-8'}`}>
+      <main className={`mx-auto max-w-5xl px-3 pt-4 ${tabs.length > 1 ? 'pb-28' : 'pb-8'}`}>
         {!installHidden && <InstallCard onDismiss={() => setInstallHidden(true)} />}
         {me && !me.active ? <p className="py-10 text-center font-semibold text-bad">Tu usuario está desactivado. Hablá con una organizadora.</p> : current.el}
       </main>
@@ -195,10 +213,13 @@ function PuestoShell({ puesto, onPuesto, onLeave }: { puesto: Puesto; onPuesto: 
                 key={t.id}
                 type="button"
                 onClick={() => setTab(t.id)}
-                className={`relative flex-1 border-t-4 px-1 py-3 text-sm font-bold sm:text-base ${current.id === t.id ? 'border-brand text-brand' : 'border-transparent text-mut'}`}
+                className={`relative flex min-w-0 flex-1 flex-col items-center border-t-4 px-0.5 pt-1.5 pb-2 font-bold ${current.id === t.id ? 'border-brand text-brand' : 'border-transparent text-mut'}`}
               >
-                {t.label}
-                {t.badge ? <span className="ml-1 rounded-full bg-brand px-2 text-xs text-white">{t.badge}</span> : null}
+                <span className="text-xl leading-tight" aria-hidden>
+                  {t.icon}
+                </span>
+                <span className="w-full truncate text-[11px] sm:text-sm">{t.label}</span>
+                {t.badge ? <span className="absolute top-0.5 right-[calc(50%-1.9rem)] min-w-5 rounded-full bg-warn px-1.5 text-xs text-white">{t.badge}</span> : null}
               </button>
             ))}
           </div>
@@ -221,7 +242,7 @@ function PuestoShell({ puesto, onPuesto, onLeave }: { puesto: Puesto; onPuesto: 
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
       />
-      <HelpSheet open={helpOpen} onClose={() => setHelpOpen(false)} puesto={puesto} />
+      <HelpSheet open={helpOpen} onClose={() => setHelpOpen(false)} puesto={puesto} mozoCobra={mozoCobra} />
     </div>
   );
 }
@@ -240,10 +261,10 @@ function usePublishPublicMenu(enabled: boolean) {
           name: cantina.name,
           whatsapp: cantina.whatsapp,
           items: products
-            .filter((p) => p.active)
+            .filter((p) => p.active && p.price > 0)
             .sort(compareProducts)
             .slice(0, 300)
-            .map((p) => ({ id: p.id, n: p.name, p: p.price, c: p.cat, o: isOut(p) })),
+            .map((p) => ({ id: p.id, n: p.name, p: p.price, c: p.cat, o: isOut(p), ...(p.desc ? { d: p.desc } : {}) })),
         })
       : '';
   useEffect(() => {
@@ -349,21 +370,40 @@ function UserSheet({
   );
 }
 
-/** Cocina: suena con cada pedido nuevo. Quien tomó un pedido: suena cuando está listo. */
+/**
+ * Cocina: suena con cada pedido nuevo (que ya pasó por coordinación, si hay). Coordinación: suena con cada
+ * pedido para mandar. Caja: suena cuando una mesa pide la cuenta. Quien tomó un pedido: suena cuando está listo.
+ */
 function useOrderAlerts(puesto: Puesto) {
-  const { me, orders, sync } = useCantina();
+  const { me, orders, sync, cantina, tabs } = useCantina();
   const prevNew = useRef<Set<string> | null>(null);
+  const prevBills = useRef<Set<string> | null>(null);
   const prevReady = useRef<Set<string> | null>(null);
 
   useEffect(() => {
     if (!me || !sync.loaded) return;
-    if (puesto === 'cocina') {
-      const ids = new Set(orders.filter((o) => o.kitchen && orderStatus(o) === 'nuevo').map((o) => o.id));
+    if (puesto === 'cocina' || puesto === 'coordinacion') {
+      const incoming =
+        puesto === 'cocina'
+          ? orders.filter((o) => o.kitchen && orderStatus(o) === 'nuevo' && !waitsCoord(o, cantina))
+          : orders.filter((o) => waitsCoord(o, cantina));
+      const ids = new Set(incoming.map((o) => o.id));
       if (prevNew.current && [...ids].some((id) => !prevNew.current!.has(id))) beep(3);
       prevNew.current = ids;
-      return;
+      if (puesto === 'cocina') return;
     }
-    const ready = orders.filter((o) => o.by === me.id && o.kitchen && orderStatus(o) === 'listo');
+    if (puesto === 'caja') {
+      const asked = new Set(tabs.filter((t) => t.billAt).map((t) => `${t.key}:${t.billAt}`));
+      if (prevBills.current) {
+        const fresh = tabs.filter((t) => t.billAt && !prevBills.current!.has(`${t.key}:${t.billAt}`));
+        if (fresh.length) {
+          beep(2);
+          notify(`🧾 Piden la cuenta: ${fresh.map((t) => t.label).join(', ')}`, 'ok');
+        }
+      }
+      prevBills.current = asked;
+    }
+    const ready = orders.filter((o) => (puesto === 'coordinacion' || o.by === me.id) && o.kitchen && orderStatus(o) === 'listo');
     if (prevReady.current) {
       const fresh = ready.filter((o) => !prevReady.current!.has(o.id));
       if (fresh.length) {
@@ -372,7 +412,7 @@ function useOrderAlerts(puesto: Puesto) {
       }
     }
     prevReady.current = new Set(ready.map((o) => o.id));
-  }, [orders, me, sync.loaded, puesto]);
+  }, [orders, me, sync.loaded, puesto, cantina, tabs]);
 }
 
 /** Tareas de fondo: habilitar el audio con el primer toque y corregir la hora del celular. */

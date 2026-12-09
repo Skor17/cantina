@@ -8,7 +8,7 @@ let env: RulesTestEnvironment;
 const T = Date.parse('2026-12-05T21:00:00-03:00');
 const CID = 'c1';
 // links personales: cada persona tiene el suyo
-const INV = { lucia: 'inv-lucia-0001', carla: 'inv-carla-0002', caro: 'inv-caro-00003', pedro: 'inv-pedro-0004', martina: 'inv-martina-05' } as const;
+const INV = { lucia: 'inv-lucia-0001', carla: 'inv-carla-0002', caro: 'inv-caro-00003', pedro: 'inv-pedro-0004', martina: 'inv-martina-05', coco: 'inv-coco-00006' } as const;
 const P = (path: string) => `cantinas/${CID}/${path}`;
 
 const google = (uid: string, email: string) =>
@@ -22,6 +22,7 @@ const carla = () => anon('dev-carla'); // equipo (cocina)
 const caro = () => anon('dev-caro'); // caja
 const pedro = () => anon('dev-pedro'); // desactivado
 const stranger = () => anon('stranger'); // abrió el link pero no se unió
+const coco = () => anon('dev-coco'); // coordinación
 
 const burgerItem = { pid: 'burger', name: 'Hamburguesa', price: 5500, qty: 1, cat: 'Comida', station: 'cocina', note: '' };
 const cocaItem = { pid: 'coca', name: 'Gaseosa', price: 2000, qty: 1, cat: 'Bebida', station: 'directo', note: '' };
@@ -40,11 +41,13 @@ const voidBy = (staffId: string, extra: Record<string, unknown> = {}) =>
 async function seed() {
   await env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
-    await db.doc(`cantinas/${CID}`).set({ name: 'Cantina G1', ownerUid: 'owner', goal: 0, alias: '', whatsapp: '5491122334455', practice: false, createdAt: T });
+    // cobraCaja: false = los mozos también cobran (los tests de abajo lo usan); el modo "toda la plata por la caja" tiene su propio bloque
+    await db.doc(`cantinas/${CID}`).set({ name: 'Cantina G1', ownerUid: 'owner', goal: 0, alias: '', whatsapp: '5491122334455', practice: false, createdAt: T, cobraCaja: false });
     const staff: Record<string, [string, string, string, boolean]> = {
       ana: ['Ana', 'admin', 'A', true],
       martina: ['Martina', 'admin', 'M', true],
       lucia: ['Lucía', 'equipo', 'L', true],
+      coco: ['Coco', 'coordinacion', 'O', true],
       carla: ['Carla', 'equipo', 'C', true],
       caro: ['Caro', 'caja', 'K', true],
       pedro: ['Pedro', 'equipo', 'P', false],
@@ -60,7 +63,8 @@ async function seed() {
     await db.doc(P('staffSecrets/pedro')).set({ pin: '0000' });
     for (const [staffId, code] of Object.entries(INV)) await db.doc(P(`invites/${code}`)).set({ createdAt: T, by: 'ana', staffId });
     await db.doc(P('members/owner')).set({ staffId: 'ana', joinedAt: T });
-    for (const [uid, staffId, pin] of [['dev-lucia', 'lucia', '1234'], ['dev-carla', 'carla', '5678'], ['dev-caro', 'caro', '4321'], ['dev-pedro', 'pedro', '0000']]) {
+    await db.doc(P('staffSecrets/coco')).set({ pin: '1234' });
+    for (const [uid, staffId, pin] of [['dev-lucia', 'lucia', '1234'], ['dev-carla', 'carla', '5678'], ['dev-caro', 'caro', '4321'], ['dev-pedro', 'pedro', '0000'], ['dev-coco', 'coco', '1234']]) {
       await db.doc(P(`members/${uid}`)).set({ staffId, invite: INV[staffId as keyof typeof INV], pin, joinedAt: T });
     }
     await db.doc(P('products/burger')).set(product);
@@ -337,6 +341,86 @@ describe('cobros', () => {
     await assertFails(lucia().doc(P('payments/pay1')).update({ voidedAt: T + 1, voidedBy: 'lucia' }));
     await assertFails(owner().doc(P('payments/pay1')).delete());
     await assertSucceeds(caro().doc(P('payments/pay1')).update({ voidedAt: T + 1, voidedBy: 'caro' }));
+  });
+});
+
+describe('toda la plata por la caja (modo por defecto)', () => {
+  const cajaManda = async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      // una cantina vieja sin el campo: por defecto cobra la caja
+      const { cobraCaja: _x, ...rest } = (await ctx.firestore().doc(`cantinas/${CID}`).get()).data()!;
+      await ctx.firestore().doc(`cantinas/${CID}`).set(rest);
+    });
+  };
+  const byCaro = { by: 'caro', byName: 'Caro' };
+  /** Cobro sin algunos campos (la app nunca manda "received" en lo que no es efectivo). */
+  const without = (data: Record<string, unknown>, ...keys: string[]) => Object.fromEntries(Object.entries(data).filter(([k]) => !keys.includes(k)));
+
+  it('el mozo no cobra ni cierra la mesa; la caja sí', async () => {
+    await cajaManda();
+    await assertFails(lucia().doc(P('payments/m1')).set(newPayment()));
+    await assertFails(lucia().doc(P('orders/o1')).update({ closedAt: T + 7, closedBy: 'lucia' }));
+    const caja = { lugar: 'caja', mesa: null, items: [cocaItem], total: 2000, kitchen: false, readyAt: T, deliveredAt: T, done: true };
+    await assertFails(lucia().doc(P('orders/k1')).set(newOrder({ ...caja, closedAt: T, closedBy: 'lucia' })));
+    await assertSucceeds(caro().doc(P('payments/m2')).set(newPayment(byCaro)));
+    await assertSucceeds(caro().doc(P('orders/o1')).update({ closedAt: T + 7, closedBy: 'caro' }));
+  });
+
+  it('el mozo pide la cuenta (una vez por pedido, con la mesa abierta)', async () => {
+    await cajaManda();
+    await assertSucceeds(lucia().doc(P('orders/o1')).update({ billAt: T + 1 }));
+    await assertFails(lucia().doc(P('orders/o1')).update({ billAt: T + 2 }));
+    await assertFails(stranger().doc(P('orders/o1')).update({ billAt: T + 1 }));
+    await assertSucceeds(caro().doc(P('orders/o1')).update({ closedAt: T + 7, closedBy: 'caro' }));
+    await assertSucceeds(lucia().doc(P('orders/o2')).set(newOrder()));
+    await assertSucceeds(caro().doc(P('orders/o2')).update({ closedAt: T + 7, closedBy: 'caro' }));
+    await assertFails(lucia().doc(P('orders/o2')).update({ billAt: T + 8 })); // ya cobrada
+  });
+
+  it('a cuenta: con nombre y teléfono; nunca con plata recibida', async () => {
+    await cajaManda();
+    const cuenta = without(newPayment({ ...byCaro, method: 'cuenta', deudor: 'Juan Pérez', tel: '1122334455' }), 'received');
+    await assertSucceeds(caro().doc(P('payments/c1')).set(cuenta));
+    await assertFails(caro().doc(P('payments/c2')).set(without(cuenta, 'deudor')));
+    await assertFails(caro().doc(P('payments/c3')).set(without(cuenta, 'tel')));
+    await assertFails(caro().doc(P('payments/c4')).set({ ...cuenta, received: 5500 }));
+    await assertFails(lucia().doc(P('payments/c5')).set({ ...cuenta, by: 'lucia', byName: 'Lucía' }));
+  });
+
+  it('cobrar una deuda: solo la caja, y tiene que apuntar a un "a cuenta" que exista', async () => {
+    await cajaManda();
+    await assertSucceeds(caro().doc(P('payments/c1')).set(without(newPayment({ ...byCaro, method: 'cuenta', deudor: 'Juan', tel: '1122334455' }), 'received')));
+    const cobro = newPayment({ ...byCaro, label: 'Deuda · Juan', amount: 2000, received: 2000, deuda: 'c1' });
+    await assertSucceeds(caro().doc(P('payments/d1')).set(cobro));
+    await assertFails(caro().doc(P('payments/d2')).set({ ...cobro, deuda: 'pay1' })); // pay1 es efectivo, no una deuda
+    await assertFails(caro().doc(P('payments/d3')).set({ ...cobro, deuda: 'no-existe' }));
+    await assertFails(caro().doc(P('payments/d4')).set(without({ ...cobro, method: 'cuenta', deudor: 'Juan', tel: '1122334455' }, 'received')));
+  });
+});
+
+describe('coordinación', () => {
+  it('coordinación manda los pedidos a cocina; el equipo no', async () => {
+    await assertFails(lucia().doc(P('orders/o1')).update({ coordAt: T + 1 }));
+    await assertSucceeds(coco().doc(P('orders/o1')).update({ coordAt: T + 1 }));
+    await assertFails(coco().doc(P('orders/o1')).update({ coordAt: T + 2 }));
+    await assertSucceeds(caro().doc(P('orders/o2')).set(newOrder({ by: 'caro', byName: 'Caro' })));
+    await assertSucceeds(caro().doc(P('orders/o2')).update({ coordAt: T + 1 }));
+  });
+
+  it('lo que carga coordinación ya sale mandado; el mozo no puede saltearse coordinación', async () => {
+    await assertSucceeds(coco().doc(P('orders/x1')).set(newOrder({ by: 'coco', byName: 'Coco', coordAt: T })));
+    await assertFails(lucia().doc(P('orders/x2')).set(newOrder({ coordAt: T })));
+  });
+
+  it('coordinación no maneja la plata ni la carta', async () => {
+    await assertFails(coco().collection(P('gastos')).get());
+    await assertFails(coco().doc(P('products/burger')).update({ price: 1 }));
+  });
+
+  it('solo administración pone o saca "toda la plata por la caja" y "coordinación"', async () => {
+    await assertFails(caro().doc(`cantinas/${CID}`).update({ cobraCaja: false }));
+    await assertSucceeds(owner().doc(`cantinas/${CID}`).update({ cobraCaja: true, coordina: true }));
+    await assertFails(owner().doc(`cantinas/${CID}`).update({ coordina: 'si' }));
   });
 });
 

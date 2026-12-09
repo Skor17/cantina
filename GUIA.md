@@ -1,4 +1,4 @@
-# Guía de la app de la cantina
+# Guía de la app de la Cantina Poli · Grupo Uno
 
 **Link de la app:** https://cantina-del-poli.web.app
 
@@ -11,20 +11,30 @@ derecha) → **❓ Cómo se usa**.
 
 1. Abrí el link de la app y tocá **Soy organizadora**. Entrá con tu cuenta de Google. Tu email tiene que estar
    habilitado para crear cantinas: si dice que no lo está, pedile a quien administra la app que lo agregue.
-2. Escribí el nombre de la cantina (por ejemplo, "Cantina 6° — Grupo 1") y tu nombre. Dejá marcado
-   **Empezar con la carta de ejemplo**: ya trae los productos y precios de la temporada pasada.
-3. Elegí **Caja**.
-4. **Más › Carta**: revisá los precios (ver [Cambiar la carta](#4-cambiar-la-carta)).
-5. **Más › Equipo › + Agregar persona**: cargá a cada uno con su nombre, qué puede hacer y un PIN de 4
-   números.
-   - **Equipo**: mozos/as y cocina.
-   - **Caja**: además cobra todo, vende en la caja, anota gastos, cierra el día y cambia la carta.
-   - **Organizadora**: todo, también el equipo y los ajustes. Entra con su Google en vez de PIN.
+2. Escribí el nombre de la cantina (por ejemplo, "Cantina Poli") y tu nombre. Dejá marcado
+   **Empezar con la carta de ejemplo**: ya trae la carta Grupo Uno 2026/27 (comidas con los precios de la
+   temporada pasada y bebidas con los precios sugeridos 2026/27).
+3. Elegí **Cantina (caja)**.
+4. **Más › Carta**: revisá los precios (ver [Cambiar la carta](#4-cambiar-la-carta)). Arriba avisa qué
+   productos están **sin precio** (tostado, choclo…): no se pueden vender hasta que les pongas precio.
+5. **Más › Equipo › +** (el botón redondo de abajo a la derecha): cargá a cada uno con su nombre y su rol.
+   El PIN arranca en **1234** (con **Otro** le ponés uno al azar).
+   - **🍽️ Mozo/a · Cocina**: toma pedidos o cocina (elige el puesto al entrar). **No cobra**: pide la cuenta.
+   - **📋 Coordinación**: recibe los pedidos de comida y los manda a preparar; ve lo que está listo, las
+     cuentas pedidas y los encargues.
+   - **💰 Cantina (caja)**: toda la plata. Cobra las mesas, vende, encargues, pileta, anotados (a cuenta),
+     gastos, cierre del día, stock, reportes y la carta.
+   - **⭐ Administración**: todo, también el equipo y los ajustes. Entra con su Google en vez de PIN.
 6. Al tocar **Guardar** aparece **su link**: tocá **📲 WhatsApp** y mandáselo a esa persona **por privado**
    (no al grupo: cada link es de una sola persona). El PIN decíselo aparte. Después también lo podés mandar
    con el botón **📲 Link** que está al lado de cada nombre.
-7. **Más › Ajustes**: cargá el alias para transferencias y Mercado Pago, el WhatsApp donde reciben pedidos y la
-   meta del viaje. Tocá **Guardar**.
+7. **Más › Ajustes**: cargá el alias para transferencias, el WhatsApp donde reciben pedidos y la meta del
+   viaje. Dos opciones importantes:
+   - **Toda la plata entra por la caja** (viene marcada): los mozos no cobran, piden la cuenta.
+   - **Hay una persona coordinando la cocina**: marcala solo si alguien va a estar en Coordinación (si no, la
+     comida se queda esperando).
+
+   Tocá **Guardar**.
 8. ¿Es la primera vez? Prendé el **modo práctica** (Más › Ajustes) y jueguen un rato: lo que se cargue no
    cuenta para nada. **Apagalo antes de abrir la cantina.**
 
@@ -32,7 +42,8 @@ derecha) → **❓ Cómo se usa**.
 
 1. Abrí el link que te mandó la organizadora por WhatsApp. Es **solo tuyo**: no lo pases.
 2. Poné tu PIN.
-3. Elegí dónde estás hoy: **Mozo/a**, **Cocina** o **Caja** (se cambia cuando quieras tocando tu nombre).
+3. Elegí dónde estás hoy: **Mozo/a**, **Coordinación**, **Cocina** o **Cantina (caja)** (solo aparecen los
+   que tu rol permite; se cambia cuando quieras tocando tu nombre).
 4. Instalá la app, así queda como un ícono y abre aunque no haya señal:
    - **Android**: tocá **Instalar** en el cartel azul. Si no aparece: los tres puntitos **⋮** de Chrome →
      **Instalar app** (o **Agregar a la pantalla principal**).
@@ -45,12 +56,22 @@ derecha) → **❓ Cómo se usa**.
 ### 🍽️ Mozo/a
 1. Se sienta gente: **＋ Nueva mesa** y el número de mesa.
 2. Tocá lo que piden. En **Ver pedido** cambiás cantidades o agregás notas ("sin cebolla").
-3. **Enviar a cocina**. Las bebidas no pasan por cocina: las llevás vos.
+3. **Enviar a cocina** (o **Enviar a Coordinación**, si hay coordinación). Las bebidas no pasan por cocina:
+   las llevás vos.
 4. Cuando la comida está lista, **suena** y aparece en verde. La llevás y tocás **Entregado**.
 5. ¿Piden algo más? Entrá a la mesa → **＋ Agregar pedido**.
-6. Para cobrar: entrá a la mesa → **Cobrar y cerrar** → cómo paga (efectivo, transferencia o Mercado Pago).
-   Si es efectivo, la app te dice el vuelto.
-7. En **Mi caja** ves lo que cobraste y cuánta plata le tenés que dar a la caja.
+6. **Vos no cobrás.** Cuando la mesa quiere pagar: entrá a la mesa → **🧾 Pedir la cuenta**. A la caja le
+   suena y la mesa le aparece primero, en naranja. La gente paga en la caja.
+7. En **Mis mesas** ves todo lo que cargaste hoy y si cada mesa ya está **Cobrada ✔**.
+
+> Lo que consume el equipo también se carga y se paga, como cualquier mesa.
+
+### 📋 Coordinación
+1. **Por mandar a cocina**: los pedidos de comida que cargan los mozos. Revisalos y tocá **Mandar a cocina ✔**.
+   La cocina solo ve lo que mandaste, en ese orden.
+2. **Listos para entregar**: lo que la cocina terminó. Cuando sale para la mesa, **Entregado**.
+3. **En cocina**, **Cuentas pedidas** y **Encargues**: para tener todo a la vista.
+4. Lo que cargás vos (desde **Mesas**) va directo a cocina.
 
 ### 🍳 Cocina
 1. Los pedidos aparecen solos y **suenan**. Si dice "Sonido apagado", tocá el cartel una vez.
@@ -62,16 +83,25 @@ derecha) → **❓ Cómo se usa**.
 > pedidos van directo a la cuenta de la mesa y el mozo le avisa a la cocina (con **Mostrar** le enseña el pedido
 > en la pantalla).
 
-### 💰 Caja
+### 💰 Cantina (caja) — toda la plata pasa por acá
+- **Mesas**: todas las mesas abiertas. Las que **pidieron la cuenta** aparecen primero, en naranja, y suena.
+  Entrá → **Cobrar y cerrar** → cómo paga:
+  - **Efectivo** (te dice el vuelto), **Transferencia** (muestra el alias) o
+  - **A cuenta**: no paga ahora. Hay que poner **nombre y teléfono**; queda en **Anotados**.
+  - Si pagan una parte de cada forma: **Pagan una parte con otro medio**.
 - **Vender**: tocá los productos y elegí:
   - **Paga ahora**: venta directa, por ejemplo una botella de agua. No es de ninguna mesa.
-  - **Para retirar**: un pedido a nombre de alguien. Queda en la lista de arriba: **Avisar** le manda un
-    WhatsApp cuando está listo y **Cobrar** cuando lo retira.
-- **Mesas**: todas las mesas abiertas. Podés cobrar cualquiera.
-- **Hoy**: cuánto se cobró, los gastos, la ganancia, cuánta plata tiene que rendir cada uno y qué se vendió.
-  - **Transferencias y MP por verificar**: fijate en la app del banco o de Mercado Pago que la plata haya llegado
-    y tocá **Llegó ✓**.
+  - **📦 Encargue / retirar**: un pedido a nombre de alguien, con **para cuándo** (ej: "sábado 13 h"). Queda en
+    la lista de arriba (aunque sea para otro día): **Avisar** le manda un WhatsApp cuando está listo y
+    **Cobrar** cuando lo retira. No hay delivery.
+  - **🏊 Ingreso extra (pileta…)**: pileta, entradas, alquiler, rifa… toda plata que entra y no es de la carta.
+    Siempre por la caja.
+- **Hoy**: cuánto se cobró, los gastos, la ganancia, el **control** (lo vendido tiene que coincidir con la
+  plata + lo anotado + lo que falta cobrar) y qué se vendió.
+  - **Transferencias por verificar**: fijate en la app del banco que la plata haya llegado y tocá **Llegó ✓**.
   - **＋ Anotar un gasto**: hielo, pan, gas… Así se sabe la ganancia real.
+- **📒 Anotados**: quién debe y cuánto. **📞 Llamar**, **💬 Avisar** (WhatsApp con el monto) y **Cobrar**
+  (todo o una parte). Lo que pagan de una deuda entra como plata del día en que lo pagan.
 - **Stock**: cuánto hay de lo que se controla (panes, medallones…) y los faltantes que avisó la cocina.
 
 ### 📲 Pedidos por WhatsApp
@@ -81,7 +111,7 @@ derecha) → **❓ Cómo se usa**.
 3. En el celular de la caja, tocá el link que viene al final del mensaje: el pedido se carga solo.
    - Si no se carga (pasa en iPhone): mantené apretado el mensaje → **Copiar**, y en **Vender** tocá
      **📋 Pegar pedido de WhatsApp**.
-4. Revisalo y tocá **Guardar pedido para retirar**. Si sin querer se carga dos veces el mismo pedido, la app
+4. Revisalo (podés poner para cuándo) y tocá **Guardar pedido para retirar**. Si sin querer se carga dos veces el mismo pedido, la app
    avisa.
 
 ## 4. Cambiar la carta
@@ -92,7 +122,12 @@ Lo hace la organizadora o quien está en la caja, en **Más › Carta**. Los cam
 - **Subir todos los precios** (o los de una categoría): **Cambiar precios** → un % (por ejemplo 10) y cómo
   redondear. Antes de aplicar te muestra cómo quedan.
 - **Agregar un producto**: **+ Agregar acá** en la categoría que corresponda.
-- **Cambiar nombre, categoría o si pasa por cocina**: tocá el nombre del producto.
+- **Cambiar nombre, descripción, categoría o si pasa por cocina**: tocá el nombre del producto.
+- **Combos para llevar**: tocá el combo para cambiar **qué trae** (la descripción) y el precio para cambiar
+  el precio. Para un combo nuevo: **+ Agregar acá** en "Combos para llevar".
+- **Cargar la carta Grupo Uno 2026/27** (si la cantina es vieja o faltan productos): agrega lo que falta y, si
+  querés, actualiza los precios. No borra nada. Las bebidas opcionales (Red Bull, Campari…) quedan en
+  "Sacados de la carta": tocá **Volver a poner** para venderlas.
 - **Sacar un producto**: tocá el nombre → **Sacar de la carta**. Abajo queda en "Sacados de la carta", con
   **Volver a poner**.
 - **Se terminó por hoy**: el botón **Hay** → **AGOTADO** (también lo puede marcar la cocina).
@@ -102,15 +137,16 @@ Lo hace la organizadora o quien está en la caja, en **Más › Carta**. Los cam
 
 ## 5. Al final de la noche (caja)
 
-1. Cobrá las mesas y los pedidos que queden (en **Hoy** se ven los que faltan).
-2. Cada mozo/a le da a la caja el efectivo que dice su **Mi caja**.
-3. Revisá las transferencias y Mercado Pago (**Llegó ✓**).
+1. Cobrá las mesas y los pedidos que queden (en **Hoy** se ven los que faltan). Lo que no se pueda cobrar,
+   **A cuenta** con nombre y teléfono.
+2. Revisá las transferencias (**Llegó ✓**).
+3. Mirá el **Control** en **Hoy**: tiene que decir ✔. Si no coincide, hay un cobro de más o de menos.
 4. **Hoy › 🔒 Cerrar la caja del día**: poné con cuánto cambio empezaron y contá el efectivo. La app te dice si
    cierra justo, si sobra o si falta.
 5. Si quieren, **📥 Excel de hoy** baja todo en una planilla.
 
-En **Más › Reportes** están el día, la semana, el mes y toda la temporada, con lo más vendido y cuánto falta
-para la meta del viaje.
+En **Más › Reportes** están el día, la semana, el mes y toda la temporada, con lo más vendido, el **control**
+(para administración: lo vendido contra lo que entró a la caja) y cuánto falta para la meta del viaje.
 
 ## 6. Si se corta la señal
 
@@ -123,7 +159,9 @@ para la meta del viaje.
 
 ## 7. Preguntas frecuentes
 
-- **Me olvidé el PIN.** La organizadora lo ve en Más › Equipo.
+- **Me olvidé el PIN.** Administración lo ve en Más › Equipo (si no se cambió, es 1234).
+- **Un mozo necesita cobrar** (por ejemplo, una noche sin caja). Más › Ajustes → destildá **Toda la plata
+  entra por la caja**.
 - **Cambié de celular.** Abrí tu link de nuevo y poné tu PIN.
 - **Perdí mi link, o lo vio alguien más.** La organizadora te manda uno nuevo: Más › Equipo › tu nombre →
   **Link nuevo**. El viejo deja de servir.

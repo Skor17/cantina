@@ -24,7 +24,7 @@ export interface Dest {
 
 /** Arma un pedido y lo envía (los de venta directa en caja los guarda la caja junto con su cobro). */
 export function useSendOrder() {
-  const { session, me, cantina, orders, productsById, jornada, isOut, sync } = useCantina();
+  const { session, me, cantina, orders, productsById, jornada, isOut, sync, puesto } = useCantina();
   return (cart: CartLine[], lugar: Lugar, mesa: number | null, cliente: string | null, note: string): Omit<Order, 'id'> | null => {
     if (!me) return null;
     const { items, removed } = cartToItems(cart, productsById, isOut);
@@ -33,10 +33,16 @@ export function useSendOrder() {
     const seqKey = `cantina-seq-${session.cid}-${jornada}-${me.id}`;
     const seq = nextSeq(orders, me.id, jornada, readJSON<number>(seqKey, 0));
     writeJSON(seqKey, seq);
-    const order = buildOrder({ jornada, staff: me, seq, items, lugar, mesa, cliente, note, now: now(), useKitchen: cantina?.kitchenScreen !== false, practice: cantina?.practice === true });
+    const order = buildOrder({
+      jornada, staff: me, seq, items, lugar, mesa, cliente, note, now: now(),
+      useKitchen: cantina?.kitchenScreen !== false,
+      practice: cantina?.practice === true,
+      // con coordinación: lo que carga Coordinación va directo a cocina; lo demás espera que lo manden
+      coordinated: cantina?.coordina === true && puesto === 'coordinacion',
+    });
     if (lugar !== 'caja') {
       sendOrder(session.cid, order);
-      const where = order.kitchen ? 'a cocina' : 'a la cuenta';
+      const where = order.kitchen ? (cantina?.coordina && !order.coordAt ? 'a Coordinación' : 'a cocina') : 'a la cuenta';
       notify(
         sync.connected
           ? `✔ ${order.code} enviado ${where} (${lugar === 'mesa' ? `Mesa ${mesa}` : cliente})`
@@ -49,7 +55,7 @@ export function useSendOrder() {
 }
 
 export function Composer({ dest, onClose }: { dest: Dest; onClose: () => void }) {
-  const { session, productsById, tabs, cantina } = useCantina();
+  const { session, productsById, tabs, cantina, puesto } = useCantina();
   const key = tabKeyOf({ id: '', ...dest });
   const [cart, setCart] = usePersisted<CartLine[]>(`cantina-cart-${session.cid}-${key}`, []);
   const [note, setNote] = useState('');
@@ -100,7 +106,7 @@ export function Composer({ dest, onClose }: { dest: Dest; onClose: () => void })
           <span>{money(itemsTotal(items))}</span>
         </div>
         <Btn big onClick={submit} disabled={!items.length}>
-          {kitchen ? 'Enviar a cocina' : 'Agregar a la cuenta'}
+          {kitchen ? (cantina?.coordina && puesto !== 'coordinacion' ? 'Enviar a Coordinación' : 'Enviar a cocina') : 'Agregar a la cuenta'}
         </Btn>
         <Btn
           variant="ghost"

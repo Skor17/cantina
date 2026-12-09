@@ -3,9 +3,12 @@
 // - "+ Agregar acá" en cada categoría; renombrar una categoría; sacar y volver a poner productos.
 // - "Cambiar precios": subir (o bajar) un % todo el menú o una categoría, con redondeo y vista previa.
 // - Copiar la carta como texto (para el grupo de la semana siguiente) e importar una lista.
+// - Cargar la carta de Grupo Uno 2026/27 (agrega lo que falta y, si se quiere, actualiza precios).
+// - Combos para llevar: la descripción dice qué trae cada combo (se cambia tocando el nombre).
 import { useMemo, useState } from 'react';
 import { DEFAULT_CATEGORY, compareProducts, groupByCategory, isDrinkCategory, matchesSearch } from '../../domain/categories';
-import { menuAsText, parseProductList, priceChanges } from '../../domain/menu';
+import { menuAsText, mergeCarta, parseProductList, priceChanges } from '../../domain/menu';
+import { COMBOS_CAT, MENU_TEMPLATE } from '../../domain/template';
 import { money, parseMoney } from '../../domain/money';
 import type { Product, Station } from '../../domain/types';
 import { importProducts, renameCategory, saveProduct, setProductOut, updatePrices } from '../../data/actions';
@@ -22,9 +25,11 @@ export function Menu() {
   const [editing, setEditing] = useState<Editing>(null);
   const [pricing, setPricing] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [carta, setCarta] = useState(false);
   const active = products.filter((p) => p.active);
   const visible = q.trim() ? active.filter((p) => matchesSearch(p, q)) : active;
   const inactive = products.filter((p) => !p.active).sort(compareProducts);
+  const sinPrecio = active.filter((p) => p.price <= 0);
 
   function rename(cat: string, items: Product[]) {
     const name = prompt(`Nuevo nombre para la categoría "${cat}":`, cat);
@@ -42,6 +47,15 @@ export function Menu() {
           Cambiar precios
         </Btn>
       </div>
+      <Btn variant="ghost" className="mt-2 w-full" onClick={() => setCarta(true)}>
+        📋 Cargar la carta Grupo Uno 2026/27
+      </Btn>
+      {sinPrecio.length > 0 && (
+        <p className="mt-2 rounded-2xl bg-orange-50 p-3 text-sm">
+          <b className="text-warn">⚠ {plural(sinPrecio.length, 'producto sin precio', 'productos sin precio')}</b>: {sinPrecio.map((p) => p.name).join(', ')}. No se
+          pueden vender hasta que les pongas precio (tocá donde dice "sin precio").
+        </p>
+      )}
       <input
         type="search"
         value={q}
@@ -65,6 +79,7 @@ export function Menu() {
               </button>
             </span>
           </div>
+          {g.cat === COMBOS_CAT && <p className="mb-2 text-sm text-mut">Tocá el nombre de un combo para cambiar qué trae; el precio, tocando el precio.</p>}
           <div className="rounded-2xl bg-white">
             {g.items.map((p) => (
               <ProductRow key={p.id} product={p} onEdit={() => setEditing({ product: p })} />
@@ -81,7 +96,7 @@ export function Menu() {
             {inactive.map((p) => (
               <div key={p.id} className="flex items-center justify-between gap-2 border-b border-line p-2 last:border-0">
                 <span className="text-mut">
-                  {p.name} · {money(p.price)}
+                  {p.name} · {p.price > 0 ? money(p.price) : 'sin precio'}
                 </span>
                 <button type="button" className="rounded-lg px-2 py-1 text-sm font-semibold text-ok" onClick={() => saveProduct(session.cid, p.id, { ...strip(p), active: true })}>
                   Volver a poner
@@ -116,6 +131,7 @@ export function Menu() {
         />
       )}
       {pricing && <PriceSheet onClose={() => setPricing(false)} />}
+      {carta && <CartaSheet onClose={() => setCarta(false)} />}
       <ImportSheet open={importing} onClose={() => setImporting(false)} />
     </div>
   );
@@ -141,14 +157,20 @@ function ProductRow({ product: p, onEdit }: { product: Product; onEdit: () => vo
     <div className="flex items-center gap-2 border-b border-line p-2 last:border-0">
       <button type="button" className="min-w-0 flex-1 text-left" onClick={onEdit}>
         <div className={`font-semibold ${p.out ? 'text-mut line-through' : ''}`}>{p.name}</div>
+        {p.desc && <div className="text-sm text-ink/80">{p.desc}</div>}
         <div className="text-xs text-mut">
           {p.station === 'cocina' ? '🍳 pasa por cocina' : '🥤 se entrega directo'}
           {p.stock ? ' · 📦 stock' : ''}
         </div>
       </button>
       {draft === null ? (
-        <button type="button" onClick={() => setDraft(String(p.price))} className="rounded-xl border-2 border-line px-3 py-2 font-bold tabular-nums" aria-label={`Precio de ${p.name}: ${money(p.price)}. Tocá para cambiarlo`}>
-          {money(p.price)}
+        <button
+          type="button"
+          onClick={() => setDraft(p.price > 0 ? String(p.price) : '')}
+          className={`rounded-xl border-2 px-3 py-2 font-bold tabular-nums ${p.price > 0 ? 'border-line' : 'border-warn text-warn'}`}
+          aria-label={`Precio de ${p.name}: ${p.price > 0 ? money(p.price) : 'sin precio'}. Tocá para cambiarlo`}
+        >
+          {p.price > 0 ? money(p.price) : 'sin precio'}
         </button>
       ) : (
         <input
@@ -191,6 +213,7 @@ function Segmented<T extends string>({ value, options, onChange }: { value: T; o
 function ProductSheet({ product, defaultCat, onClose }: { product: Product | null; defaultCat: string; onClose: () => void }) {
   const { session, products } = useCantina();
   const [name, setName] = useState(product?.name ?? '');
+  const [desc, setDesc] = useState(product?.desc ?? '');
   const [price, setPrice] = useState(product ? String(product.price) : '');
   const [cat, setCat] = useState(product?.cat ?? defaultCat);
   const [station, setStation] = useState<Station>(product?.station ?? (defaultCat && isDrinkCategory(defaultCat) ? 'directo' : 'cocina'));
@@ -202,6 +225,7 @@ function ProductSheet({ product, defaultCat, onClose }: { product: Product | nul
     if (!name.trim() || n === null) return notify('Completá nombre y precio.', 'warn');
     saveProduct(session.cid, product?.id ?? null, {
       name: name.trim().slice(0, 60),
+      ...(desc.trim() ? { desc: desc.trim().slice(0, 120) } : {}),
       price: n,
       cat: cat.trim().slice(0, 40) || DEFAULT_CATEGORY,
       station,
@@ -219,8 +243,11 @@ function ProductSheet({ product, defaultCat, onClose }: { product: Product | nul
         <Field label="Nombre">
           <input className={inputClass} value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="Ej: Hamburguesa completa" autoFocus={!product} />
         </Field>
-        <Field label="Precio">
+        <Field label="Precio (0 = todavía sin precio, no se puede vender)">
           <input className={inputClass} inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value.replace(/[^\d]/g, ''))} placeholder="0" />
+        </Field>
+        <Field label="Descripción (opcional: qué trae, se ve al pedir y en la carta)">
+          <input className={inputClass} value={desc} maxLength={120} onChange={(e) => setDesc(e.target.value)} placeholder="Ej: 1 pizza muzzarella + 6 empanadas" />
         </Field>
         <Field label="Categoría">
           <input
@@ -365,6 +392,72 @@ function ImportSheet({ open, onClose }: { open: boolean; onClose: () => void }) 
       >
         Agregar
       </Btn>
+    </Sheet>
+  );
+}
+
+/** Cargar la carta Grupo Uno 2026/27: agrega lo que falta y, si se elige, actualiza precios. Nunca borra nada. */
+function CartaSheet({ onClose }: { onClose: () => void }) {
+  const { session, products } = useCantina();
+  const [prices, setPrices] = useState(true);
+  const m = useMemo(() => mergeCarta(products, MENU_TEMPLATE, prices), [products, prices]);
+  const nothing = !m.add.length && !m.update.length;
+
+  function apply() {
+    if (m.add.length) importProducts(session.cid, m.add);
+    if (m.update.length) updatePrices(session.cid, m.update.map((u) => ({ id: u.product.id, price: u.price })));
+    notify(`✔ Carta cargada: ${plural(m.add.length, 'producto nuevo', 'productos nuevos')}, ${plural(m.update.length, 'precio cambiado', 'precios cambiados')}`, 'ok');
+    onClose();
+  }
+
+  return (
+    <Sheet open onClose={onClose} title="Carta Grupo Uno 2026/27">
+      <div className="grid gap-3">
+        <p className="text-mut">
+          Comidas con los precios de la última temporada y bebidas con los precios sugeridos 2026/27. Lo que ya está cargado no se borra. Los productos que
+          dicen "sin precio" (tostado, choclo…) hay que completarlos.
+        </p>
+        <label className="flex items-center gap-3 rounded-2xl bg-white p-3">
+          <input type="checkbox" checked={prices} onChange={(e) => setPrices(e.target.checked)} className="h-6 w-6" />
+          <span>
+            <b>Actualizar también los precios</b>
+            <span className="block text-sm text-mut">Si lo destildás, solo agrega los productos que faltan (y completa los que no tenían precio).</span>
+          </span>
+        </label>
+        <div className="max-h-72 overflow-y-auto rounded-2xl bg-white p-3 text-sm">
+          {nothing && <p className="text-mut">Ya está todo cargado así.</p>}
+          {m.add.length > 0 && (
+            <>
+              <p className="font-semibold">Se agregan ({m.add.length}):</p>
+              {m.add.map((p) => (
+                <div key={p.cat + p.name} className="flex justify-between gap-2">
+                  <span className={p.active ? '' : 'text-mut'}>
+                    {p.name}
+                    {!p.active && ' (sacado de la carta, opcional)'}
+                  </span>
+                  <span className="tabular-nums">{p.price > 0 ? money(p.price) : 'sin precio'}</span>
+                </div>
+              ))}
+            </>
+          )}
+          {m.update.length > 0 && (
+            <>
+              <p className="mt-2 font-semibold">Cambian de precio ({m.update.length}):</p>
+              {m.update.map((u) => (
+                <div key={u.product.id} className="flex justify-between gap-2">
+                  <span>{u.product.name}</span>
+                  <span className="tabular-nums">
+                    <span className="text-mut line-through">{money(u.product.price)}</span> → <b>{money(u.price)}</b>
+                  </span>
+                </div>
+              ))}
+            </>
+          )}
+        </div>
+        <Btn big disabled={nothing} onClick={apply}>
+          Cargar
+        </Btn>
+      </div>
     </Sheet>
   );
 }

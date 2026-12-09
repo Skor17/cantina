@@ -2,7 +2,8 @@
 import { useEffect, useState } from 'react';
 import { money, parseMoney } from '../../domain/money';
 import { normalizeWhatsapp } from '../../domain/pedidoLink';
-import { saveSettings } from '../../data/actions';
+import { orderStatus } from '../../domain/orders';
+import { saveSettings, sendToKitchen } from '../../data/actions';
 import { useCantina } from '../../data/store';
 import { notify } from '../../lib/notify';
 import { usePersisted } from '../../lib/usePersisted';
@@ -33,8 +34,8 @@ export function Mas() {
         <div className="mb-3 rounded-2xl border-2 border-blue bg-blue-50 p-3">
           <b>Para arrancar:</b>
           <ol className="mt-1 ml-5 list-decimal text-sm">
-            <li>Revisá la carta y los precios (Carta).</li>
-            <li>Agregá a cada persona del equipo con su PIN (Equipo).</li>
+            <li>Revisá la carta y los precios (Carta › "Cargar la carta Grupo Uno 2026/27").</li>
+            <li>Agregá a cada persona del equipo con su rol (Equipo, botón +). El PIN arranca en 1234.</li>
             <li>Mandale a cada uno su link por WhatsApp (en Equipo, 📲 Link).</li>
             <li>Cargá el alias y el WhatsApp de pedidos (Ajustes).</li>
             <li>Si quieren practicar antes, prendé el modo práctica (Ajustes).</li>
@@ -59,17 +60,23 @@ export function Mas() {
 export const publicMenuUrl = (cid: string) => `${location.origin}/#/menu/${cid}`;
 
 function Settings() {
-  const { session, cantina } = useCantina();
+  const { session, cantina, orders, olderPickups } = useCantina();
   const [name, setName] = useState(cantina?.name ?? '');
   const [alias, setAlias] = useState(cantina?.alias ?? '');
   const [goal, setGoal] = useState(cantina?.goal ? String(cantina.goal) : '');
   const [whatsapp, setWhatsapp] = useState(cantina?.whatsapp ?? '');
   const [kitchenScreen, setKitchenScreen] = useState(cantina?.kitchenScreen !== false);
+  const [cobraCaja, setCobraCaja] = useState(cantina?.cobraCaja !== false);
+  const [coordina, setCoordina] = useState(cantina?.coordina === true);
   const wa = normalizeWhatsapp(whatsapp);
 
   function save() {
     if (!name.trim()) return notify('El nombre no puede quedar vacío.', 'warn');
-    saveSettings(session.cid, { name: name.trim(), alias: alias.trim(), goal: parseMoney(goal) ?? 0, kitchenScreen, whatsapp: wa });
+    // al prender Coordinación en medio del servicio, lo que ya estaba en cocina sigue ahí (cuenta como mandado)
+    if (coordina && cantina?.coordina !== true) {
+      for (const o of [...orders, ...olderPickups]) if (o.kitchen && !o.coordAt && !o.voidedAt && orderStatus(o) === 'nuevo') sendToKitchen(session.cid, o);
+    }
+    saveSettings(session.cid, { name: name.trim(), alias: alias.trim(), goal: parseMoney(goal) ?? 0, kitchenScreen, whatsapp: wa, cobraCaja, coordina });
     notify('✔ Ajustes guardados', 'ok');
   }
 
@@ -111,6 +118,20 @@ function Settings() {
         <span>
           <b>La cocina usa la app (celular o tablet en la cocina)</b>
           <span className="block text-sm text-mut">Si no, los pedidos van directo a la cuenta de la mesa y el mozo le avisa a la cocina (puede mostrarle el pedido en pantalla).</span>
+        </span>
+      </label>
+      <label className="flex items-center gap-3 rounded-2xl bg-white p-3">
+        <input type="checkbox" checked={cobraCaja} onChange={(e) => setCobraCaja(e.target.checked)} className="h-6 w-6" />
+        <span>
+          <b>Toda la plata entra por la caja</b>
+          <span className="block text-sm text-mut">Los mozos no cobran: tocan "Pedir la cuenta" y la mesa le aparece a la caja. Si lo destildás, los mozos también pueden cobrar.</span>
+        </span>
+      </label>
+      <label className="flex items-center gap-3 rounded-2xl bg-white p-3">
+        <input type="checkbox" checked={coordina} onChange={(e) => setCoordina(e.target.checked)} className="h-6 w-6" />
+        <span>
+          <b>Hay una persona coordinando la cocina</b>
+          <span className="block text-sm text-mut">Los pedidos de comida le llegan primero a Coordinación, que los manda a preparar. Si nadie está en Coordinación, dejalo destildado.</span>
         </span>
       </label>
       <Btn big onClick={save}>

@@ -22,7 +22,8 @@ export function Mesas({ defaultScope }: { defaultScope: 'mine' | 'all' }) {
   const t = useNow(30_000);
 
   const isMine = (tab: Tab) => !!me && tab.waiters.some((w) => w.id === me.id);
-  const list = scope === 'mine' ? tabs.filter(isMine) : tabs;
+  // las que pidieron la cuenta, primero
+  const list = (scope === 'mine' ? tabs.filter(isMine) : tabs).sort((a, b) => Number(!!b.billAt) - Number(!!a.billAt));
   const ready = orders
     .filter((o) => o.lugar === 'mesa' && orderStatus(o) === 'listo' && (scope === 'all' || o.by === me?.id))
     .sort((a, b) => (a.readyAt ?? 0) - (b.readyAt ?? 0));
@@ -63,9 +64,10 @@ export function Mesas({ defaultScope }: { defaultScope: 'mine' | 'all' }) {
             key={tab.key}
             type="button"
             onClick={() => setOpenTab(tab.key)}
-            className={`rounded-2xl border-2 bg-white p-3 text-left active:scale-[.97] ${tab.ready ? 'border-ok' : 'border-line'}`}
+            className={`rounded-2xl border-2 p-3 text-left active:scale-[.97] ${tab.billAt ? 'border-naranja bg-yellow-50' : tab.ready ? 'border-ok bg-white' : 'border-line bg-white'}`}
           >
             <div className="text-xl font-extrabold">{tab.label}</div>
+            {tab.billAt && <div className="text-sm font-bold text-warn">🧾 Pidió la cuenta</div>}
             <div className="text-lg font-bold">{money(tab.remaining)}</div>
             <div className="mt-1 text-sm">
               {tab.ready > 0 && <span className="mr-2 font-bold text-ok">✅ {tab.ready} listo</span>}

@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { compareProducts } from '../../domain/categories';
 import { hhmm, minutesSince } from '../../domain/jornada';
-import { canDeliver, canMarkReady, canStart, canVoid, isLate, lugarLabel, orderStatus } from '../../domain/orders';
+import { canDeliver, canMarkReady, canStart, canVoid, isLate, lugarLabel, orderStatus, waitsCoord } from '../../domain/orders';
 import type { Order } from '../../domain/types';
 import { markDelivered, markStage, setProductOut } from '../../data/actions';
 import { useCantina, useNow } from '../../data/store';
@@ -20,7 +20,7 @@ const COLS: Array<{ id: Col; title: string }> = [
 ];
 
 export function Kitchen() {
-  const { orders, sync } = useCantina();
+  const { orders, sync, cantina } = useCantina();
   const [tab, setTab] = useState<Col>('nuevo');
   const [stockOpen, setStockOpen] = useState(false);
   const [faltaOpen, setFaltaOpen] = useState(false);
@@ -32,7 +32,11 @@ export function Kitchen() {
     return () => keepAwake(false);
   }, []);
 
-  const active = orders.filter((o) => o.kitchen && !o.done).sort((a, b) => a.sentAt - b.sentAt);
+  // con coordinación, la cocina ve solo lo que Coordinación ya mandó (en el orden en que lo mandó)
+  const waiting = orders.filter((o) => !o.done && waitsCoord(o, cantina)).length;
+  const active = orders
+    .filter((o) => o.kitchen && !o.done && !waitsCoord(o, cantina))
+    .sort((a, b) => (a.coordAt ?? a.sentAt) - (b.coordAt ?? b.sentAt));
   const byCol = (c: Col) => active.filter((o) => orderStatus(o) === c);
 
   return (
@@ -54,6 +58,11 @@ export function Kitchen() {
         >
           🔕 Sonido apagado · tocá para activar el aviso de pedidos nuevos
         </button>
+      )}
+      {waiting > 0 && (
+        <p className="mb-2 rounded-2xl bg-blue-50 p-3 font-semibold text-blue">
+          ⏳ {waiting === 1 ? 'Hay 1 pedido esperando' : `Hay ${waiting} pedidos esperando`} que Coordinación {waiting === 1 ? 'lo mande' : 'los mande'} a cocina.
+        </p>
       )}
       <div className="mb-3 grid grid-cols-2 gap-2">
         <Btn variant="ghost" onClick={() => setStockOpen(true)}>
@@ -92,7 +101,7 @@ export function Kitchen() {
 }
 
 function Ticket({ order: o, now: t }: { order: Order; now: number }) {
-  const { session, me } = useCantina();
+  const { session, me, productsById } = useCantina();
   const late = isLate(o, t);
   const cook = o.items.filter((i) => i.station === 'cocina');
   const direct = o.items.filter((i) => i.station === 'directo');
@@ -113,6 +122,7 @@ function Ticket({ order: o, now: t }: { order: Order; now: number }) {
         {cook.map((i, k) => (
           <li key={k} className="text-xl">
             <b>{i.qty}×</b> {i.name}
+            {productsById[i.pid]?.desc && i.cat.toLowerCase().includes('combo') && <div className="text-base text-mut">{productsById[i.pid]!.desc}</div>}
             {i.note && <div className="rounded-lg bg-yellow-100 px-2 text-lg font-bold">📝 {i.note}</div>}
           </li>
         ))}

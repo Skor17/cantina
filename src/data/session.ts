@@ -22,14 +22,20 @@ export const clearSession = () => {
   writeJSON(PUESTO_KEY, null);
 };
 
-export const PUESTOS: Puesto[] = ['mesas', 'cocina', 'caja'];
+export const PUESTOS: Puesto[] = ['mesas', 'cocina', 'coordinacion', 'caja'];
+
+const BY_ROLE: Record<Role, Puesto[]> = {
+  equipo: ['mesas', 'cocina'],
+  coordinacion: ['coordinacion', 'mesas', 'cocina'],
+  caja: ['caja', 'coordinacion', 'mesas', 'cocina'],
+  admin: ['caja', 'coordinacion', 'mesas', 'cocina'],
+};
 
 /**
- * Puestos que puede elegir cada permiso: la caja solo quien tiene permiso de caja u organizadora.
- * Si la cocina no usa la app, no se ofrece el puesto de cocina.
+ * Puestos que puede elegir cada permiso: la caja solo Cantina / Caja y Administración; coordinación, además,
+ * quien tiene ese permiso. Si la cocina no usa la app, no se ofrece el puesto de cocina.
  */
-export const puestosFor = (role: Role, kitchenScreen = true): Puesto[] =>
-  (role === 'equipo' ? (['mesas', 'cocina'] as Puesto[]) : PUESTOS).filter((p) => kitchenScreen || p !== 'cocina');
+export const puestosFor = (role: Role, kitchenScreen = true): Puesto[] => BY_ROLE[role].filter((p) => kitchenScreen || p !== 'cocina');
 
 export function loadPuesto(): Puesto | null {
   const p = readJSON<Puesto | null>(PUESTO_KEY, null);

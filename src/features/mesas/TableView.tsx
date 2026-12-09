@@ -3,10 +3,11 @@
 import { useState } from 'react';
 import { hhmm, minutesSince } from '../../domain/jornada';
 import { money } from '../../domain/money';
+import { canCharge } from '../../domain/orders';
 import { METHOD_LABEL, changeFor } from '../../domain/payments';
 import { billLines } from '../../domain/tabs';
 import type { Order } from '../../domain/types';
-import { closeTab, type PaymentPart } from '../../data/actions';
+import { closeTab, requestBill, type PaymentPart } from '../../data/actions';
 import { useCantina, useNow } from '../../data/store';
 import { notify } from '../../lib/notify';
 import { Btn, SectionTitle, Sheet } from '../../ui/kit';
@@ -35,13 +36,15 @@ export function TableView({ tabKey, onClose, onAddOrder }: { tabKey: string; onC
   const lines = billLines(tab.orders);
   const dest: Dest = { lugar: tab.lugar === 'retirar' ? 'retirar' : 'mesa', mesa: tab.mesa, cliente: tab.cliente, label: tab.label };
   const noKitchenScreen = cantina?.kitchenScreen === false;
+  // con "solo la caja cobra", el mozo pide la cuenta y la caja la cobra
+  const charges = !!me && canCharge(me.role, cantina);
 
   function close(parts: PaymentPart[]) {
     if (!me || !tab) return;
     closeTab(session.cid, { jornada, orderIds: tab.orders.map((o) => o.id), label: tab.label, lugar: tab.lugar, parts, by: me, practice: cantina?.practice === true });
     const cash = parts.find((p) => p.method === 'efectivo');
     const change = cash?.received ? changeFor(cash.amount, cash.received) : 0;
-    const how = parts.map((p) => METHOD_LABEL[p.method].toLowerCase()).join(' + ');
+    const how = parts.map((p) => METHOD_LABEL[p.method].toLowerCase() + (p.deudor ? ` (${p.deudor})` : '')).join(' + ');
     notify(`✔ ${tab.label} cerrada: ${money(tab.remaining)} (${how})${change ? ` · vuelto ${money(change)}` : ''}`, 'ok');
     setPaying(false);
     onClose();
@@ -88,14 +91,34 @@ export function TableView({ tabKey, onClose, onAddOrder }: { tabKey: string; onC
         <Btn big variant="ghost" onClick={() => onAddOrder(dest)}>
           ＋ Agregar pedido
         </Btn>
-        <Btn big onClick={() => setPaying(true)}>
-          💵 Cobrar {money(tab.remaining)} y cerrar
-        </Btn>
+        {tab.billAt && (
+          <p className="rounded-2xl bg-yellow-100 p-3 text-center font-semibold">
+            🧾 Cuenta pedida a las {hhmm(tab.billAt)}
+            {charges ? '' : ' · la cobra Cantina / Caja'}
+          </p>
+        )}
+        {charges ? (
+          <Btn big onClick={() => setPaying(true)}>
+            💵 Cobrar {money(tab.remaining)} y cerrar
+          </Btn>
+        ) : (
+          !tab.billAt && (
+            <Btn
+              big
+              onClick={() => {
+                requestBill(session.cid, tab.orders);
+                notify(`🧾 Cuenta de ${tab.label} pedida: ${money(tab.remaining)}. La cobra Cantina / Caja.`, 'ok');
+              }}
+            >
+              🧾 Pedir la cuenta ({money(tab.remaining)})
+            </Btn>
+          )
+        )}
       </div>
-      {tab.inKitchen > 0 && <p className="mt-2 text-center text-sm text-mut">Hay pedidos en cocina: se puede cobrar igual (se cierran cuando la cocina termine).</p>}
+      {charges && tab.inKitchen > 0 && <p className="mt-2 text-center text-sm text-mut">Hay pedidos en cocina: se puede cobrar igual (se cierran cuando la cocina termine).</p>}
 
       <Sheet open={paying} onClose={() => setPaying(false)} title={`Cobrar ${tab.label}`}>
-        <PayPanel amount={tab.remaining} confirmLabel={`Cobrar y cerrar ${tab.label}`} onConfirm={close} />
+        <PayPanel amount={tab.remaining} confirmLabel={`Cobrar y cerrar ${tab.label}`} onConfirm={close} defaultDeudor={tab.cliente ?? ''} />
       </Sheet>
       {showing && <TicketView order={showing} onClose={() => setShowing(null)} />}
     </Overlay>
