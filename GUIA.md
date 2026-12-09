@@ -126,14 +126,20 @@ Lo hace la organizadora o quien está en la caja, en **Más › Carta**. Los cam
 - **Combos para llevar**: tocá el combo para cambiar **qué trae** (la descripción) y el precio para cambiar
   el precio. Para un combo nuevo: **+ Agregar acá** en "Combos para llevar".
 - **Cargar la carta Grupo Uno 2026/27** (si la cantina es vieja o faltan productos): agrega lo que falta y, si
-  querés, actualiza los precios. No borra nada. Las bebidas opcionales (Red Bull, Campari…) quedan en
-  "Sacados de la carta": tocá **Volver a poner** para venderlas.
+  querés, actualiza los precios a los de la carta original. Si ya está todo, dice "Ya está todo cargado así".
+  Ojo: con "Actualizar también los precios" tildado, vuelve a los precios originales lo que cambiaste a mano.
+- **Bebidas opcionales** (Red Bull, Campari…): están en "Sacados de la carta". Tocá **Volver a poner** para
+  venderlas.
 - **Sacar un producto**: tocá el nombre → **Sacar de la carta**. Abajo queda en "Sacados de la carta", con
   **Volver a poner**.
 - **Se terminó por hoy**: el botón **Hay** → **AGOTADO** (también lo puede marcar la cocina).
 - **Cambiar el nombre de una categoría**: **✏️ Renombrar**.
+- **Actualizar muchos precios de una vez (por ejemplo, desde un PDF)**: pedile a Claude (claude.ai) que pase el
+  PDF a una lista `Nombre;Precio;Categoría`, uno por renglón, con los nombres como están en la app. Copiá la
+  lista y pegala en **📄 Pegar lista de precios**: te muestra qué precios cambian y qué productos se agregan
+  antes de aplicar.
 - **Pasarle la carta al grupo de la semana siguiente**: **Copiar la carta**, se la mandan por WhatsApp y el
-  otro grupo la pega en **Importar lista**.
+  otro grupo la pega en **📄 Pegar lista de precios**.
 
 ## 5. Al final de la noche (caja)
 

@@ -109,14 +109,14 @@ export function Menu() {
 
       <div className="mt-6 grid grid-cols-2 gap-2">
         <Btn variant="ghost" onClick={() => setImporting(true)}>
-          Importar lista
+          📄 Pegar lista de precios
         </Btn>
         <Btn
           variant="ghost"
           disabled={!active.length}
           onClick={() => {
             void navigator.clipboard?.writeText(menuAsText(active));
-            notify(`✔ Carta copiada (${active.length} productos). Mandásela al otro grupo y que la pegue en "Importar lista".`, 'ok');
+            notify(`✔ Carta copiada (${active.length} productos). Mandásela al otro grupo y que la pegue en "Pegar lista de precios".`, 'ok');
           }}
         >
           Copiar la carta
@@ -367,30 +367,59 @@ function PriceSheet({ onClose }: { onClose: () => void }) {
 }
 
 function ImportSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { session } = useCantina();
+  const { session, products } = useCantina();
   const [text, setText] = useState('');
   const list = parseProductList(text);
+  // lo que ya está (mismo nombre) cambia de precio; lo nuevo se agrega. Nunca borra nada.
+  const m = mergeCarta(products, list, true);
+  const nothing = !m.add.length && !m.update.length;
   return (
-    <Sheet open={open} onClose={onClose} title="Importar productos">
-      <p className="mb-2 text-mut">Un producto por renglón: Nombre;Precio;Categoría. Sirve pegar tres columnas de Excel, o la carta que copió otro grupo.</p>
+    <Sheet open={open} onClose={onClose} title="Pegar lista de precios">
+      <p className="mb-2 text-mut">
+        Un producto por renglón: <b>Nombre;Precio;Categoría</b>. Si el producto ya está (mismo nombre), le cambia el precio; si no está, lo agrega.
+        Sirve pegar tres columnas de Excel, la carta que copió otro grupo, o la lista que te arma Claude a partir de un PDF.
+      </p>
       <textarea
         className={inputClass + ' h-48 font-mono text-base'}
         value={text}
         onChange={(e) => setText(e.target.value)}
-        placeholder={'Hamburguesa;5500;Comida\nGaseosa;2000;Bebidas'}
+        placeholder={'Pizza común;9500;Pizzas' + String.fromCharCode(10) + 'Pepsi lata;1800;Gaseosas'}
       />
-      <p className="my-2 font-semibold">{list.length === 1 ? '1 producto listo' : `${list.length} productos listos`} para agregar</p>
+      <p className="my-2 font-semibold">
+        {nothing ? 'Nada para cambiar todavía' : `${plural(m.update.length, 'precio cambia', 'precios cambian')} · ${plural(m.add.length, 'producto nuevo', 'productos nuevos')}`}
+      </p>
+      {!nothing && (
+        <div className="mb-2 max-h-48 overflow-y-auto rounded-2xl bg-white p-2 text-sm">
+          {m.update.map((u) => (
+            <div key={u.product.id} className="flex justify-between gap-2">
+              <span>{u.product.name}</span>
+              <span className="tabular-nums">
+                <span className="text-mut line-through">{money(u.product.price)}</span> → <b>{money(u.price)}</b>
+              </span>
+            </div>
+          ))}
+          {m.add.map((p) => (
+            <div key={p.cat + p.name} className="flex justify-between gap-2">
+              <span>
+                ＋ {p.name} <span className="text-mut">({p.cat})</span>
+              </span>
+              <b className="tabular-nums">{money(p.price)}</b>
+            </div>
+          ))}
+        </div>
+      )}
       <Btn
         big
-        disabled={!list.length}
+        disabled={nothing}
         onClick={() => {
-          importProducts(session.cid, list);
-          notify(`✔ ${plural(list.length, 'producto agregado', 'productos agregados')}`, 'ok');
+          if (m.add.length) importProducts(session.cid, m.add);
+          if (m.update.length) updatePrices(session.cid, m.update.map((u) => ({ id: u.product.id, price: u.price })));
+          notify(`✔ ${plural(m.update.length, 'precio cambiado', 'precios cambiados')}, ${plural(m.add.length, 'producto agregado', 'productos agregados')}`, 'ok');
           setText('');
           onClose();
         }}
       >
-        Agregar
+        Aplicar
       </Btn>
     </Sheet>
   );
@@ -399,7 +428,7 @@ function ImportSheet({ open, onClose }: { open: boolean; onClose: () => void }) 
 /** Cargar la carta Grupo Uno 2026/27: agrega lo que falta y, si se elige, actualiza precios. Nunca borra nada. */
 function CartaSheet({ onClose }: { onClose: () => void }) {
   const { session, products } = useCantina();
-  const [prices, setPrices] = useState(true);
+  const [prices, setPrices] = useState(false);
   const m = useMemo(() => mergeCarta(products, MENU_TEMPLATE, prices), [products, prices]);
   const nothing = !m.add.length && !m.update.length;
 

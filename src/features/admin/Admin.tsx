@@ -34,7 +34,7 @@ export function Mas() {
         <div className="mb-3 rounded-2xl border-2 border-blue bg-blue-50 p-3">
           <b>Para arrancar:</b>
           <ol className="mt-1 ml-5 list-decimal text-sm">
-            <li>Revisá la carta y los precios (Carta › "Cargar la carta Grupo Uno 2026/27").</li>
+            <li>Revisá la carta y los precios (Carta). Para cambiar muchos de una vez: "📄 Pegar lista de precios".</li>
             <li>Agregá a cada persona del equipo con su rol (Equipo, botón +). El PIN arranca en 1234.</li>
             <li>Mandale a cada uno su link por WhatsApp (en Equipo, 📲 Link).</li>
             <li>Cargá el alias y el WhatsApp de pedidos (Ajustes).</li>

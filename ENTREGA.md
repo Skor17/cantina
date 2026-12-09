@@ -89,6 +89,7 @@ Solo las cuentas de Google de una lista pueden **crear** una cantina (para que n
    pedir).
    - Si la cantina **ya existía** de antes: tocá **📋 Cargar la carta Grupo Uno 2026/27** → **Cargar** (agrega
      lo que falta y actualiza precios; no borra nada).
+   - Para cambiar muchos precios de una vez: **📄 Pegar lista de precios** (ver GUIA.md, "Cambiar la carta").
 5. **Más › Ajustes**:
    - **Alias** de la cuenta para transferencias.
    - **WhatsApp donde reciben pedidos** (tocá "Probar": tiene que abrir el chat correcto).

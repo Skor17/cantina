@@ -425,6 +425,27 @@ test('carta fácil de cambiar, menú para clientes, pedido por WhatsApp y modo p
   await expect(admin.getByRole('heading', { name: 'Postres' })).toHaveCount(0);
   await shot(admin, '11-carta');
 
+  // pegar una lista de precios (la que arma Claude a partir de un PDF): cambia lo que ya está y agrega lo nuevo
+  await admin.getByRole('button', { name: '📄 Pegar lista de precios' }).click();
+  const lista = admin.getByRole('dialog', { name: 'Pegar lista de precios' });
+  await lista.getByRole('textbox').fill(['Pizza común;$ 9.500;Pizzas', 'pepsi 1,5 l;5000;Gaseosas', 'Pizza fugazza;12500;Pizzas', 'Alfajor Jorgito;1200;Kiosco'].join(String.fromCharCode(10)));
+  await expect(lista).toContainText('2 precios cambian · 2 productos nuevos');
+  await expect(lista).toContainText('Pizza común$9.000 → $9.500');
+  await expect(lista).toContainText('＋ Pizza fugazza (Pizzas)');
+  await shot(admin, '11b-pegar-lista');
+  await lista.getByRole('button', { name: 'Aplicar' }).click();
+  await expect(status).toContainText('2 precios cambiados, 2 productos agregados');
+  await expect(admin.getByRole('button', { name: /^Precio de Pizza común:/ })).toHaveText('$9.500');
+  await expect(admin.getByRole('button', { name: /^Precio de Pepsi 1,5 L:/ })).toHaveText('$5.000');
+  await expect(admin.getByRole('button', { name: /^Precio de Pizza fugazza:/ })).toHaveText('$12.500');
+  await expect(admin.getByRole('button', { name: /^Precio de Alfajor Jorgito:/ })).toHaveText('$1.200');
+
+  // el botón de la carta Grupo Uno no pisa lo que se cambió a mano (salvo que se tilde "actualizar precios")
+  await admin.getByRole('button', { name: '📋 Cargar la carta Grupo Uno 2026/27' }).click();
+  const carta = admin.getByRole('dialog', { name: 'Carta Grupo Uno 2026/27' });
+  await expect(carta).toContainText('Ya está todo cargado así');
+  await carta.getByRole('button', { name: 'Cerrar' }).click();
+
   // el WhatsApp de pedidos y el link del menú para clientes
   await admin.getByRole('button', { name: 'Ajustes', exact: true }).click();
   await admin.getByLabel(/WhatsApp donde reciben pedidos/).fill('11 2233 4455');
