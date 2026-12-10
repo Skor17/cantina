@@ -24,7 +24,7 @@ const roleLabel = (r: Role) => ROLES.find((x) => x.id === r)?.label ?? r;
 /** Mensaje para mandarle a cada persona por WhatsApp: qué hacer, paso a paso, para alguien que nunca usó la app. */
 const inviteMessage = (cantina: string, person: Staff, link: string) =>
   [
-    `¡Hola ${person.name}! Esta es la app de ${cantina} 🍔`,
+    `¡Hola ${person.name}! Esta es la app de ${cantina}.`,
     `1. Abrí tu link (es solo tuyo, no lo pases): ${link}`,
     person.role === 'admin' ? '2. Entrá con tu cuenta de Google.' : '2. Poné tu PIN (te lo paso aparte).',
     '3. Instalala para que quede como un ícono: en Android tocá "Instalar"; en iPhone, desde Safari: Compartir → "Agregar a inicio".',

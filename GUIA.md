@@ -94,7 +94,7 @@ derecha) → **❓ Cómo se usa**.
   - **📦 Encargue / retirar**: un pedido a nombre de alguien, con **para cuándo** (ej: "sábado 13 h"). Queda en
     la lista de arriba (aunque sea para otro día): **Avisar** le manda un WhatsApp cuando está listo y
     **Cobrar** cuando lo retira. No hay delivery.
-  - **🏊 Ingreso extra (pileta…)**: pileta, entradas, alquiler, rifa… toda plata que entra y no es de la carta.
+  - **🏊 Ingreso extra (pileta…)**: entradas de la pileta, alquiler, donación, rifa… toda plata que entra y no es de la carta.
     Siempre por la caja.
 - **Hoy**: cuánto se cobró, los gastos, la ganancia, el **control** (lo vendido tiene que coincidir con la
   plata + lo anotado + lo que falta cobrar) y qué se vendió.

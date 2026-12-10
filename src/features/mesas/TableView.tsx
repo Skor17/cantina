@@ -127,7 +127,7 @@ export function TableView({ tabKey, onClose, onAddOrder }: { tabKey: string; onC
 
 /** Abre WhatsApp con el mensaje armado; se elige el chat del cliente (no hace falta guardar su teléfono). */
 export function avisarListo(cliente: string | null, cantinaName: string): void {
-  const text = `¡Hola${cliente ? ` ${cliente}` : ''}! Tu pedido de ${cantinaName} ya está listo para retirar 🍔`;
+  const text = `¡Hola${cliente ? ` ${cliente}` : ''}! Tu pedido de ${cantinaName} ya está listo para retirar. ¡Te esperamos!`;
   window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
 }
 

@@ -145,5 +145,5 @@ export const MENU_TEMPLATE: Array<Omit<Product, 'id'>> = GROUPS.flatMap((g) =>
 );
 
 /** Conceptos rápidos para "Ingreso extra" (no son de la carta). */
-export const EXTRA_CONCEPTS = ['Pileta', 'Entradas pileta', 'Alquiler', 'Donación', 'Rifa'];
+export const EXTRA_CONCEPTS = ['Entradas pileta', 'Alquiler', 'Donación', 'Rifa'];
 export { EXTRA_CAT };

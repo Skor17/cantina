@@ -293,7 +293,7 @@ function PasteSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
  */
 function ExtraSheet({ onClose }: { onClose: () => void }) {
   const { session, me, cantina, orders, jornada } = useCantina();
-  const [concepto, setConcepto] = useState('Pileta');
+  const [concepto, setConcepto] = useState('Entradas pileta');
   const [monto, setMonto] = useState('');
   const n = parseMoney(monto) ?? 0;
 
@@ -313,7 +313,7 @@ function ExtraSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet open onClose={onClose} title="Ingreso extra">
-      <p className="mb-2 text-sm text-mut">Plata que entra a la caja y no es de la carta: la recaudación de la pileta, por ejemplo. Cuenta en la caja del día y en los reportes.</p>
+      <p className="mb-2 text-sm text-mut">Plata que entra a la caja y no es de la carta: las entradas de la pileta, por ejemplo. Cuenta en la caja del día y en los reportes.</p>
       <div className="mb-2 flex flex-wrap gap-2">
         {EXTRA_CONCEPTS.map((c) => (
           <button key={c} type="button" onClick={() => setConcepto(c)} className={`rounded-full border-2 px-3 py-2 text-sm font-semibold ${concepto === c ? 'border-ink bg-ink text-white' : 'border-line bg-white'}`}>
@@ -321,7 +321,7 @@ function ExtraSheet({ onClose }: { onClose: () => void }) {
           </button>
         ))}
       </div>
-      <input className={inputClass} value={concepto} maxLength={60} onChange={(e) => setConcepto(e.target.value)} placeholder="Concepto (ej: Pileta turno tarde)" aria-label="Concepto" />
+      <input className={inputClass} value={concepto} maxLength={60} onChange={(e) => setConcepto(e.target.value)} placeholder="Concepto (ej: Entradas pileta turno tarde)" aria-label="Concepto" />
       <input className={inputClass + ' mt-2'} inputMode="numeric" value={monto} onChange={(e) => setMonto(e.target.value.replace(/\D/g, '').slice(0, 9))} placeholder="Monto total $" aria-label="Monto" />
       <div className="mt-3">{n > 0 && concepto.trim() && <PayPanel key={n} amount={n} confirmLabel={`Guardar ingreso de ${money(n)}`} onConfirm={save} />}</div>
     </Sheet>
