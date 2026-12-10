@@ -146,7 +146,7 @@ function Ticket({ order: o, now: t }: { order: Order; now: number }) {
           </Btn>
         )}
         {me && canVoid(o, me.role) && (
-          <Btn variant="gray" onClick={() => askVoid(session.cid, o, me.id)}>
+          <Btn variant="gray" onClick={() => void askVoid(session.cid, o, me.id)}>
             Anular
           </Btn>
         )}

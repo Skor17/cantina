@@ -1,5 +1,6 @@
 // Componentes base: botones grandes (se usan con una mano y apurados), panel inferior y avisos.
 import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { onAsk, type AskRequest } from '../lib/ask';
 import { onNotify, type NotifyKind } from '../lib/notify';
 
 type Variant = 'primary' | 'ok' | 'warn' | 'blue' | 'gray' | 'danger' | 'ghost';
@@ -104,3 +105,52 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 
 export const inputClass =
   'w-full rounded-xl border-2 border-line bg-white px-3 py-3 text-lg outline-none focus:border-blue disabled:bg-gray-100';
+
+/** La pregunta "¿Seguro?" / "Escribí…" de la app (ver lib/ask). Va arriba de todo, incluso de los paneles. */
+export function AskDialog() {
+  const [req, setReq] = useState<AskRequest | null>(null);
+  const [text, setText] = useState('');
+  useEffect(
+    () =>
+      onAsk((r) => {
+        setReq((prev) => {
+          prev?.resolve(null); // si había otra pregunta abierta, cuenta como cancelada
+          return r;
+        });
+        setText(r.input?.value ?? '');
+      }),
+    [],
+  );
+  if (!req) return null;
+  const answer = (ok: boolean) => {
+    req.resolve(ok ? (req.input ? text : '') : null);
+    setReq(null);
+  };
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4" onClick={() => answer(false)}>
+      <div role="alertdialog" aria-modal="true" aria-label={req.message} className="w-full max-w-md rounded-3xl bg-bg p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <p className="text-lg font-semibold whitespace-pre-line">{req.message}</p>
+        {req.input && (
+          <input
+            autoFocus
+            className={inputClass + ' mt-3'}
+            value={text}
+            placeholder={req.input.placeholder}
+            aria-label={req.message}
+            maxLength={60}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && answer(true)}
+          />
+        )}
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          <Btn variant="ghost" onClick={() => answer(false)}>
+            {req.cancel}
+          </Btn>
+          <Btn variant={req.danger ? 'danger' : 'primary'} onClick={() => answer(true)} autoFocus={!req.input}>
+            {req.ok}
+          </Btn>
+        </div>
+      </div>
+    </div>
+  );
+}

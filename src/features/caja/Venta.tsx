@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { hhmm } from '../../domain/jornada';
 import { money } from '../../domain/money';
 import { findPedidoInText } from '../../domain/pedidoLink';
-import { addToCart, cartToItems, itemsTotal, needsKitchen, orderStatus, qtyByProduct, type CartLine } from '../../domain/orders';
+import { toggleInCart, cartToItems, itemsTotal, needsKitchen, orderStatus, qtyByProduct, type CartLine } from '../../domain/orders';
 import { buildOrder } from '../../domain/orders';
 import { changeFor } from '../../domain/payments';
 import { tabKeyOf } from '../../domain/tabs';
@@ -31,6 +31,7 @@ import { TableView, avisarListo } from '../mesas/TableView';
 import { CartLines } from '../shared/Cart';
 import { MenuPicker } from '../shared/MenuPicker';
 import { PayPanel } from '../shared/PayPanel';
+import { askConfirm } from '../../lib/ask';
 
 export function Venta() {
   const { session, me, products, productsById, cantina, tabs } = useCantina();
@@ -50,7 +51,7 @@ export function Venta() {
   // pedido de un cliente que llegó por WhatsApp: se carga para revisarlo y guardarlo
   useEffect(() => {
     if (!products.length) return; // esperar a tener la carta
-    const apply = () => {
+    const apply = async () => {
       const p = takeImport(session.cid);
       if (!p) return;
       const lines: CartLine[] = p.items
@@ -58,7 +59,7 @@ export function Venta() {
         .map((it) => ({ key: Math.random().toString(36).slice(2, 10), pid: it.id, qty: it.qty, note: '' }));
       if (!lines.length) return notify('Ese pedido no tiene productos de la carta actual.', 'warn');
       // había una venta a medio armar: no se pisa sin preguntar
-      if (cartRef.current.length && !confirm(`Tenés productos cargados en Vender. ¿Los borro y cargo el pedido de ${p.name || 'WhatsApp'}?`)) {
+      if (cartRef.current.length && !(await askConfirm(`Tenés productos cargados en Vender. ¿Los borro y cargo el pedido de ${p.name || 'WhatsApp'}?`, { ok: 'Borrar y cargar' }))) {
         return notify('Terminá la venta que estabas armando y después tocá de nuevo el link del pedido.', 'info');
       }
       setCart(lines);
@@ -70,9 +71,10 @@ export function Venta() {
       if (before) notify(`⚠ Este pedido de ${p.name || 'WhatsApp'} ya se había cargado a las ${hhmm(before)}. Fijate que no esté repetido antes de guardarlo.`, 'warn');
       else notify(`📲 Pedido de ${p.name || 'WhatsApp'} cargado: revisalo y tocá "Guardar pedido para retirar".${missing ? ' Algún producto ya no está en la carta.' : ''}`, 'info');
     };
-    apply();
-    window.addEventListener(IMPORT_EVENT, apply);
-    return () => window.removeEventListener(IMPORT_EVENT, apply);
+    const run = () => void apply();
+    run();
+    window.addEventListener(IMPORT_EVENT, run);
+    return () => window.removeEventListener(IMPORT_EVENT, run);
   }, [products.length, productsById, session.cid, setCart]);
 
   const { items } = cartToItems(cart, productsById);
@@ -101,12 +103,12 @@ export function Venta() {
     reset();
   }
 
-  function saveForPickup() {
+  async function saveForPickup() {
     const who = name.trim().slice(0, 40);
     if (!who) return notify('Escribí a nombre de quién es el pedido.', 'warn');
     // mismo nombre = misma cuenta: si son dos personas distintas, que se distingan
     const key = tabKeyOf({ id: '', lugar: 'retirar', mesa: null, cliente: who });
-    if (tabs.some((t) => t.key === key) && !confirm(`Ya hay un pedido sin cobrar a nombre de ${who}. Se van a cobrar juntos. ¿Es la misma persona? (Si no, tocá Cancelar y agregale la inicial del apellido.)`)) return;
+    if (tabs.some((t) => t.key === key) && !(await askConfirm(`Ya hay un pedido sin cobrar a nombre de ${who}. Se van a cobrar juntos. ¿Es la misma persona? (Si no, tocá "No" y agregale la inicial del apellido.)`, { ok: 'Sí, es la misma', cancel: 'No' }))) return;
     const note = para.trim() ? `Para: ${para.trim()}` : '';
     if (build(cart, 'retirar', null, who, note)) reset();
   }
@@ -126,7 +128,7 @@ export function Venta() {
       </div>
       {extra && <ExtraSheet onClose={() => setExtra(false)} />}
       <PasteSheet open={pasting} onClose={() => setPasting(false)} />
-      <MenuPicker id="venta" qty={qtyByProduct(cart)} onAdd={(p) => setCart((c) => addToCart(c, p.id))} stickyTop="top-[3.6rem]" />
+      <MenuPicker id="venta" qty={qtyByProduct(cart)} onAdd={(p) => setCart((c) => toggleInCart(c, p.id))} stickyTop="top-[3.6rem]" />
       {count > 0 && (
         <div className="fixed inset-x-0 bottom-[calc(4.6rem+env(safe-area-inset-bottom))] z-30 px-3">
           <Btn big className="mx-auto flex max-w-xl items-center justify-between px-5 shadow-xl" onClick={() => setOpen(true)}>

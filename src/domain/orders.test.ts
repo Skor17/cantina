@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addToCart, buildOrder, canCharge, canDeliver, canMarkReady, canStart, canVoid, cartToItems, changeQty, isLate, lugarLabel, nextSeq,
+  addToCart, buildOrder, toggleInCart, canCharge, canDeliver, canMarkReady, canStart, canVoid, cartToItems, changeQty, isLate, lugarLabel, nextSeq,
   orderStatus, qtyByProduct, setLineNote, waitsCoord,
 } from './orders';
 import type { Lugar, Order, OrderItem, Product } from './types';
@@ -177,5 +177,15 @@ describe('quién cobra y coordinación', () => {
     expect(waitsCoord(own, { coordina: true })).toBe(false);
     // las bebidas no esperan
     expect(waitsCoord(order([item(coca)]), { coordina: true })).toBe(false);
+  });
+});
+
+describe('tocar para marcar y desmarcar', () => {
+  it('el primer toque agrega 1, el segundo lo saca (con notas y todo)', () => {
+    const one = toggleInCart([], 'pizza');
+    expect(one.map((l) => [l.pid, l.qty])).toEqual([['pizza', 1]]);
+    expect(toggleInCart(one, 'pizza')).toEqual([]);
+    const withNote = setLineNote(changeQty(one, one[0]!.key, 2), one[0]!.key, 'sin aceitunas');
+    expect(toggleInCart(withNote, 'pizza')).toEqual([]);
   });
 });

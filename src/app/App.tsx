@@ -12,7 +12,7 @@ import { PublicMenu } from '../features/publico/PublicMenu';
 import { stashImport } from '../lib/importPedido';
 import { requestPersistentStorage } from '../lib/storage';
 import { Logo } from '../ui/Brand';
-import { Btn, Toasts } from '../ui/kit';
+import { AskDialog, Btn, Toasts } from '../ui/kit';
 import { Shell } from './Shell';
 
 const clearHash = () => history.replaceState(null, '', location.pathname + location.search);
@@ -132,6 +132,7 @@ export function App() {
     <>
       {screen}
       <Toasts />
+      <AskDialog />
     </>
   );
 }

@@ -82,7 +82,7 @@ export function MenuPicker({ id, qty, onAdd, stickyTop = 'top-0' }: { id: string
                   type="button"
                   disabled={out}
                   onClick={() => onAdd(p)}
-                  className={`relative min-h-20 rounded-2xl border-2 p-2 text-center font-semibold active:scale-[.96] ${out ? 'border-line bg-gray-100 opacity-60' : 'border-line bg-white'}`}
+                  className={`relative min-h-20 rounded-2xl border-2 p-2 text-center font-semibold active:scale-[.96] ${out ? 'border-line bg-gray-100 opacity-60' : qty[p.id] ? 'border-brand bg-teal-50' : 'border-line bg-white'}`}
                 >
                   {qty[p.id] ? <span className="absolute -top-2 -right-2 min-w-8 rounded-full bg-brand px-2 py-1 text-sm text-white">{qty[p.id]}</span> : null}
                   <span className={out && !noPrice ? 'line-through' : ''}>{p.name}</span>

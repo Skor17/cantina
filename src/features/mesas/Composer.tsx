@@ -2,7 +2,7 @@
 // Funciona igual sin señal: el pedido queda guardado en el celular y sube solo.
 import { useState } from 'react';
 import { money } from '../../domain/money';
-import { addToCart, buildOrder, cartToItems, itemsTotal, needsKitchen, nextSeq, qtyByProduct, type CartLine } from '../../domain/orders';
+import { toggleInCart, buildOrder, cartToItems, itemsTotal, needsKitchen, nextSeq, qtyByProduct, type CartLine } from '../../domain/orders';
 import { tabKeyOf } from '../../domain/tabs';
 import type { Lugar, Order } from '../../domain/types';
 import { sendOrder } from '../../data/actions';
@@ -14,6 +14,7 @@ import { usePersisted } from '../../lib/usePersisted';
 import { Btn, Sheet, inputClass } from '../../ui/kit';
 import { CartLines } from '../shared/Cart';
 import { MenuPicker } from '../shared/MenuPicker';
+import { askConfirm } from '../../lib/ask';
 
 export interface Dest {
   lugar: Exclude<Lugar, 'caja'>;
@@ -85,7 +86,7 @@ export function Composer({ dest, onClose }: { dest: Dest; onClose: () => void })
           <div className="text-xs text-white/80">{existing ? `Se suma a la cuenta (${money(existing.total)})` : dest.lugar === 'mesa' ? 'Mesa nueva' : 'Pedido nuevo'}</div>
         </div>
       </div>
-      <MenuPicker id="pedido" qty={qtyByProduct(cart)} onAdd={(p) => setCart((c) => addToCart(c, p.id))} stickyTop="top-14" />
+      <MenuPicker id="pedido" qty={qtyByProduct(cart)} onAdd={(p) => setCart((c) => toggleInCart(c, p.id))} stickyTop="top-14" />
 
       {count > 0 && (
         <div className="fixed inset-x-0 bottom-[env(safe-area-inset-bottom)] z-30 px-3 pb-3">
@@ -111,8 +112,8 @@ export function Composer({ dest, onClose }: { dest: Dest; onClose: () => void })
         <Btn
           variant="ghost"
           className="mt-2 w-full"
-          onClick={() => {
-            if (confirm('¿Vaciar el pedido?')) {
+          onClick={async () => {
+            if (await askConfirm('¿Vaciar el pedido?', { ok: 'Vaciar', danger: true })) {
               setCart([]);
               setOpen(false);
             }

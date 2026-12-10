@@ -49,7 +49,7 @@ export function Anotados() {
                 <b className="block truncate text-lg">{d.nombre}</b>
                 <span className="text-sm text-mut">{d.tel}</span>
               </div>
-              <b className="text-2xl text-warn">{money(d.saldo)}</b>
+              <b className="flex-none text-xl text-warn tabular-nums sm:text-2xl">{money(d.saldo)}</b>
             </header>
             <ul className="mt-1 text-sm">
               {d.debts.map((x) => (

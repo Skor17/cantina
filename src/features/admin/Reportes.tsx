@@ -155,7 +155,7 @@ export function Reportes() {
       <div className={loading ? 'opacity-50 transition-opacity' : ''}>
         <div className="mt-3 rounded-2xl bg-white p-4 text-center">
           <div className="text-sm text-mut">{range.title} · cobrado</div>
-          <div className="text-5xl font-extrabold">{money(r.cobrado)}</div>
+          <div className="text-4xl font-extrabold break-words tabular-nums sm:text-5xl">{money(r.cobrado)}</div>
           <div className="mt-1 text-sm text-mut">
             Vendido {money(r.vendido)} · {plural(r.cuentas, 'cuenta', 'cuentas')} · promedio {money(r.ticketPromedio)}
             {multiDay ? ` · ${plural(r.dias.length, 'jornada', 'jornadas')}` : ''}

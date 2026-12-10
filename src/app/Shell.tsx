@@ -30,6 +30,7 @@ import { plural } from '../lib/text';
 import { usePersisted } from '../lib/usePersisted';
 import { Logo } from '../ui/Brand';
 import { Btn, Sheet } from '../ui/kit';
+import { askConfirm } from '../lib/ask';
 
 export const PUESTO_INFO: Record<Puesto, { icon: string; title: string; help: string }> = {
   mesas: { icon: '🍽️', title: 'Mozo/a', help: 'Abrís mesas, les cargás pedidos y pedís la cuenta cuando la mesa quiere pagar.' },
@@ -307,7 +308,7 @@ function UserSheet({
     // salir con cambios sin subir los perdería: esos cambios quedan atados a esta sesión
     if (sync.pending > 0) return notify(`Hay ${plural(sync.pending, 'cambio', 'cambios')} sin subir. Esperá a tener señal antes de salir, si no se pierden.`, 'warn');
     if (!sync.connected) return notify('Para salir hace falta señal.', 'warn');
-    if (!confirm('¿Salir de la cantina en este celular? Se borra todo lo de la app en este celular. Para volver a entrar vas a necesitar tu link y tu PIN.')) return;
+    if (!(await askConfirm('¿Salir de la cantina en este celular? Se borra todo lo de la app en este celular. Para volver a entrar vas a necesitar tu link y tu PIN.', { ok: 'Salir', danger: true }))) return;
     setBusy(true);
     try {
       await leaveCantina(session.cid);

@@ -54,6 +54,11 @@ export function addToCart(cart: CartLine[], pid: string): CartLine[] {
   return [...cart, { key: lineKey(), pid, qty: 1, note: '' }];
 }
 
+/** Tocar un producto en la carta: si no está, lo agrega (1); si ya está, lo saca. Las cantidades se ajustan en "Ver pedido". */
+export function toggleInCart(cart: CartLine[], pid: string): CartLine[] {
+  return cart.some((l) => l.pid === pid) ? cart.filter((l) => l.pid !== pid) : addToCart(cart, pid);
+}
+
 export function changeQty(cart: CartLine[], key: string, delta: number): CartLine[] {
   return cart.map((l) => (l.key === key ? { ...l, qty: l.qty + delta } : l)).filter((l) => l.qty > 0);
 }

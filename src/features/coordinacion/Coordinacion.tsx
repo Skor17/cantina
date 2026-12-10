@@ -170,7 +170,7 @@ function Card({ order: o, now: t, deliver = false, children }: { order: Order; n
           </Btn>
         )}
         {me && !deliver && canVoid(o, me.role) && (
-          <Btn variant="gray" onClick={() => askVoid(session.cid, o, me.id)}>
+          <Btn variant="gray" onClick={() => void askVoid(session.cid, o, me.id)}>
             Anular
           </Btn>
         )}

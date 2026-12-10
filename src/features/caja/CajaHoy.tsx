@@ -13,12 +13,14 @@ import { notify } from '../../lib/notify';
 import { plural } from '../../lib/text';
 import { Btn, Empty, Field, SectionTitle, Sheet, inputClass } from '../../ui/kit';
 import { downloadExcel } from '../admin/excel';
+import { askConfirm } from '../../lib/ask';
 
 export function Stat({ label, value, tone = '' }: { label: string; value: string; tone?: string }) {
   return (
-    <div className="rounded-2xl bg-white p-3 text-center">
-      <b className={`block text-2xl ${tone}`}>{value}</b>
-      <span className="text-sm text-mut">{label}</span>
+    <div className="min-w-0 rounded-2xl bg-white px-1.5 py-3 text-center">
+      {/* el tamaño se achica en pantallas angostas para que montos grandes no se salgan de la caja */}
+      <b className={`block text-[clamp(0.95rem,4.6vw,1.5rem)] leading-tight tabular-nums break-words ${tone}`}>{value}</b>
+      <span className="block text-xs leading-tight text-mut sm:text-sm">{label}</span>
     </div>
   );
 }
@@ -34,12 +36,12 @@ export function CajaHoy() {
   const [busy, setBusy] = useState(false);
   const diff = controlDiff(s);
 
-  function anular(p: Payment) {
+  async function anular(p: Payment) {
     if (!me) return;
     if (p.method === 'cuenta' && debts.some((d) => d.origin.id === p.id && d.cobros.length > 0))
       return notify('Esta cuenta ya tiene pagos. Primero anulá esos pagos (dicen "Deuda · …").', 'warn');
     const what = p.method === 'cuenta' ? `lo anotado a cuenta de ${p.deudor ?? p.label}` : `el cobro de ${money(p.amount)} (${p.label})`;
-    if (confirm(`¿Anular ${what}? Por ejemplo, si se devolvió la plata o se cargó mal.`)) voidPayment(session.cid, p.id, me.id);
+    if (await askConfirm(`¿Anular ${what}? Por ejemplo, si se devolvió la plata o se cargó mal.`, { ok: 'Anular', danger: true })) voidPayment(session.cid, p.id, me.id);
   }
 
   async function excel() {
@@ -136,7 +138,7 @@ export function CajaHoy() {
             </span>
             <b className={g.voidedAt ? 'line-through' : ''}>{money(g.monto)}</b>
             {!g.voidedAt && me && (
-              <button type="button" className="rounded-lg px-2 py-1 text-sm text-bad" onClick={() => confirm(`¿Anular el gasto "${g.concepto}"?`) && voidGasto(session.cid, g.id, me.id)}>
+              <button type="button" className="rounded-lg px-2 py-1 text-sm text-bad" onClick={async () => (await askConfirm(`¿Anular el gasto "${g.concepto}"?`, { ok: 'Anular', danger: true })) && voidGasto(session.cid, g.id, me.id)}>
                 Anular
               </button>
             )}
@@ -214,7 +216,7 @@ export function CajaHoy() {
                 </span>
                 <b className={p.voidedAt ? 'line-through' : ''}>{money(p.amount)}</b>
                 {!p.voidedAt && me && (
-                  <button type="button" className="rounded-lg px-2 py-1 text-sm text-bad" onClick={() => anular(p)}>
+                  <button type="button" className="rounded-lg px-2 py-1 text-sm text-bad" onClick={() => void anular(p)}>
                     Anular
                   </button>
                 )}

@@ -6,6 +6,7 @@ import { markDelivered, voidOrder } from '../../data/actions';
 import { useCantina } from '../../data/store';
 import { now } from '../../lib/clock';
 import { Btn } from '../../ui/kit';
+import { askText } from '../../lib/ask';
 
 export const STATUS_CHIP: Record<OrderStatus, string> = {
   nuevo: 'bg-blue-100 text-blue-800',
@@ -15,8 +16,8 @@ export const STATUS_CHIP: Record<OrderStatus, string> = {
   anulado: 'bg-red-100 text-red-800',
 };
 
-export function askVoid(cid: string, o: Order, staffId: string): void {
-  const reason = prompt(`¿Anular el pedido ${o.code}? Escribí el motivo:`, '');
+export async function askVoid(cid: string, o: Order, staffId: string): Promise<void> {
+  const reason = await askText(`¿Anular el pedido ${o.code}? Escribí el motivo:`, '', { ok: 'Anular pedido', placeholder: 'ej: se cargó mal' });
   if (reason !== null) voidOrder(cid, o, staffId, reason.trim() || 'sin motivo');
 }
 
@@ -62,7 +63,7 @@ export function OrderCard({ order: o, onShow, showAlways = false }: { order: Ord
             </Btn>
           )}
           {me && canVoid(o, me.role) && (
-            <Btn variant="gray" onClick={() => askVoid(session.cid, o, me.id)}>
+            <Btn variant="gray" onClick={() => void askVoid(session.cid, o, me.id)}>
               Anular
             </Btn>
           )}

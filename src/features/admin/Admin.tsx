@@ -11,6 +11,7 @@ import { Btn, Field, SectionTitle, inputClass } from '../../ui/kit';
 import { Menu } from './Menu';
 import { Reportes } from './Reportes';
 import { Team } from './Team';
+import { askConfirm } from '../../lib/ask';
 
 const TABS = [
   { id: 'reportes', label: 'Reportes', admin: false },
@@ -80,12 +81,12 @@ function Settings() {
     notify('✔ Ajustes guardados', 'ok');
   }
 
-  function togglePractice() {
+  async function togglePractice() {
     const on = !cantina?.practice;
     const msg = on
       ? '¿Prender el modo práctica? Todo lo que se cargue va a quedar como práctica: no cuenta en ventas, caja ni reportes. Avisale al equipo.'
       : '¿Apagar el modo práctica? Lo de práctica desaparece de las pantallas y se vuelve a trabajar en serio.';
-    if (!confirm(msg)) return;
+    if (!(await askConfirm(msg, { ok: on ? 'Prender' : 'Apagar' }))) return;
     saveSettings(session.cid, { practice: on });
     notify(on ? '🧪 Modo práctica prendido' : '✔ Modo práctica apagado: ahora todo cuenta', 'ok');
   }
@@ -144,7 +145,7 @@ function Settings() {
       <SectionTitle>Modo práctica</SectionTitle>
       <div className="rounded-2xl bg-white p-3">
         <p className="text-sm text-mut">Para aprender a usar la app antes de arrancar: se cargan pedidos, cobros y gastos de mentira que no cuentan en nada. Al apagarlo, desaparecen.</p>
-        <Btn variant={cantina?.practice ? 'ok' : 'warn'} className="mt-2 w-full" onClick={togglePractice}>
+        <Btn variant={cantina?.practice ? 'ok' : 'warn'} className="mt-2 w-full" onClick={() => void togglePractice()}>
           {cantina?.practice ? 'Apagar el modo práctica' : '🧪 Prender el modo práctica'}
         </Btn>
       </div>

@@ -9,6 +9,7 @@ import { useCantina } from '../../data/store';
 import { notify } from '../../lib/notify';
 import { Btn, Field, SectionTitle, Sheet, inputClass } from '../../ui/kit';
 import { letterFor } from '../onboarding/Onboarding';
+import { askConfirm } from '../../lib/ask';
 
 const ROLES: Array<{ id: Role; label: string; help: string }> = [
   { id: 'equipo', label: '🍽️ Mozo/a · Cocina', help: 'Toma pedidos en las mesas o cocina (elige el puesto al entrar). No cobra: pide la cuenta y cobra la caja.' },
@@ -123,8 +124,8 @@ export function Team() {
               <button
                 type="button"
                 className="rounded-lg px-2 py-1 text-sm font-semibold text-bad"
-                onClick={() => {
-                  if (!confirm(`¿Quitarle el acceso a este celular de ${nameOf(m.staffId)}? Para que no pueda volver a entrar, generale también un link nuevo.`)) return;
+                onClick={async () => {
+                  if (!(await askConfirm(`¿Quitarle el acceso a este celular de ${nameOf(m.staffId)}? Para que no pueda volver a entrar, generale también un link nuevo.`, { ok: 'Quitar acceso', danger: true }))) return;
                   removeMember(session.cid, m.uid);
                   setMembers((list) => list.filter((x) => x.uid !== m.uid));
                 }}
@@ -230,7 +231,7 @@ function StaffSheet({
             </div>
             <button
               type="button"
-              onClick={() => confirm(`¿Darle a ${person.name} un link nuevo? El anterior deja de servir (sus celulares que ya entraron siguen adentro).`) && onRenewLink(person)}
+              onClick={async () => (await askConfirm(`¿Darle a ${person.name} un link nuevo? El anterior deja de servir (sus celulares que ya entraron siguen adentro).`, { ok: 'Link nuevo', danger: true })) && onRenewLink(person)}
               className="mt-2 text-sm font-semibold text-bad"
             >
               Link nuevo (anula el anterior)

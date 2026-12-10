@@ -16,6 +16,7 @@ import { useCantina } from '../../data/store';
 import { notify } from '../../lib/notify';
 import { plural } from '../../lib/text';
 import { Btn, Empty, Field, SectionTitle, Sheet, inputClass } from '../../ui/kit';
+import { askConfirm, askText } from '../../lib/ask';
 
 type Editing = { product: Product } | { newIn: string } | null;
 
@@ -31,8 +32,8 @@ export function Menu() {
   const inactive = products.filter((p) => !p.active).sort(compareProducts);
   const sinPrecio = active.filter((p) => p.price <= 0);
 
-  function rename(cat: string, items: Product[]) {
-    const name = prompt(`Nuevo nombre para la categoría "${cat}":`, cat);
+  async function rename(cat: string, items: Product[]) {
+    const name = await askText(`Nuevo nombre para la categoría "${cat}":`, cat, { ok: 'Cambiar nombre' });
     if (!name || !name.trim() || name.trim() === cat) return;
     renameCategory(session.cid, items.map((p) => p.id), name);
     notify(`✔ "${cat}" ahora se llama "${name.trim()}"`, 'ok');
@@ -71,7 +72,7 @@ export function Menu() {
           <div className="mt-5 mb-2 flex items-center justify-between gap-2">
             <h2 className="text-sm font-bold tracking-wide text-mut uppercase">{g.cat}</h2>
             <span className="flex gap-3 text-sm font-semibold">
-              <button type="button" className="text-blue" onClick={() => rename(g.cat, active.filter((p) => p.cat === g.cat))}>
+              <button type="button" className="text-blue" onClick={() => void rename(g.cat, active.filter((p) => p.cat === g.cat))}>
                 ✏️ Renombrar
               </button>
               <button type="button" className="text-blue" onClick={() => setEditing({ newIn: g.cat })}>
@@ -310,9 +311,9 @@ function PriceSheet({ onClose }: { onClose: () => void }) {
   const target = (scope ? active.filter((p) => p.cat === scope) : active).sort(compareProducts);
   const changes = useMemo(() => (valid ? priceChanges(target, pct, step) : []), [valid, target, pct, step]);
 
-  function apply() {
+  async function apply() {
     if (!changes.length) return;
-    if (!confirm(`¿Cambiar ${changes.length === 1 ? 'el precio de 1 producto' : `${changes.length} precios`}?`)) return;
+    if (!(await askConfirm(`¿Cambiar ${changes.length === 1 ? 'el precio de 1 producto' : `${changes.length} precios`}?`, { ok: 'Cambiar' }))) return;
     updatePrices(session.cid, changes.map((c) => ({ id: c.product.id, price: c.price })));
     notify(`✔ ${plural(changes.length, 'precio actualizado', 'precios actualizados')}`, 'ok');
     onClose();

@@ -160,11 +160,15 @@ test('jornada completa: mesas, cocina, venta en caja, para retirar, stock, corte
   await moza.getByRole('button', { name: '＋ Nueva mesa' }).click();
   await moza.getByLabel('Número de mesa').fill('5');
   await moza.getByRole('button', { name: /Elegir productos/ }).click();
-  await moza.getByRole('button', { name: /Hamburguesa simple/ }).click();
+  // tocar un producto lo marca; tocarlo de nuevo lo desmarca. Las cantidades se cambian en "Ver pedido".
+  await moza.getByRole('button', { name: /Pizza común Salsa/ }).click();
+  await moza.getByRole('button', { name: /Pizza común Salsa/ }).click();
+  await expect(moza.getByRole('button', { name: /Ver pedido/ })).toHaveCount(0);
   await moza.getByRole('button', { name: /Hamburguesa simple/ }).click();
   await moza.getByRole('button', { name: /Pepsi lata/ }).click();
   await shot(moza, '02-pedido');
   await moza.getByRole('button', { name: /Ver pedido/ }).click();
+  await moza.getByRole('button', { name: 'Agregar uno de Hamburguesa simple' }).click();
   await moza.getByRole('button', { name: 'Enviar a cocina' }).click();
   await expect(moza.getByRole('status')).toContainText('L-1 enviado a cocina (Mesa 5)');
   await expect(moza.getByRole('button', { name: /^Mesa 5/ })).toContainText('$13.700');
@@ -394,8 +398,8 @@ test('carta fácil de cambiar, menú para clientes, pedido por WhatsApp y modo p
   await precios.getByLabel('¿Qué precios?').selectOption('Gaseosas');
   await expect(precios).toContainText('Así quedan (10 productos)');
   await expect(precios).toContainText('7up 500 ml$2.000 → $2.200'); // en el orden de la carta
-  admin.once('dialog', (d) => void d.accept());
   await precios.getByRole('button', { name: 'Aplicar' }).click();
+  await admin.getByRole('alertdialog').getByRole('button', { name: 'Cambiar', exact: true }).click();
   await expect(status).toContainText('10 precios actualizados');
   await expect(admin.getByRole('button', { name: /^Precio de Pepsi lata:/ })).toHaveText('$1.900');
 
@@ -419,8 +423,10 @@ test('carta fácil de cambiar, menú para clientes, pedido por WhatsApp y modo p
   await expect(admin.locator('div').filter({ hasText: /^Papas cono · \$4\.000Volver a poner$/ }).getByRole('button', { name: 'Volver a poner' })).toBeVisible();
 
   // renombrar una categoría
-  admin.once('dialog', (d) => void d.accept('Dulces'));
   await admin.locator('section', { has: admin.getByRole('heading', { name: 'Postres' }) }).getByRole('button', { name: '✏️ Renombrar' }).click();
+  const renombrar = admin.getByRole('alertdialog');
+  await renombrar.getByRole('textbox').fill('Dulces');
+  await renombrar.getByRole('button', { name: 'Cambiar nombre' }).click();
   await expect(admin.getByRole('heading', { name: 'Dulces' })).toBeVisible();
   await expect(admin.getByRole('heading', { name: 'Postres' })).toHaveCount(0);
   await shot(admin, '11-carta');
@@ -503,14 +509,11 @@ test('carta fácil de cambiar, menú para clientes, pedido por WhatsApp y modo p
   await expect(status).toContainText('ya se había cargado');
   await expect(venta.getByLabel('Nombre del cliente')).toHaveValue('María');
   // mismo nombre que un pedido sin cobrar: pregunta si es la misma persona (acá sí)
-  let pregunta = '';
-  admin.once('dialog', (d) => {
-    pregunta = d.message();
-    void d.accept();
-  });
   await venta.getByRole('button', { name: 'Guardar pedido para retirar · $6.100' }).click();
+  const misma = admin.getByRole('alertdialog');
+  await expect(misma).toContainText('Ya hay un pedido sin cobrar a nombre de María');
+  await misma.getByRole('button', { name: 'Sí, es la misma' }).click();
   await expect(status).toContainText('enviado a cocina (María)');
-  expect(pregunta).toContain('Ya hay un pedido sin cobrar a nombre de María');
 
   // el mismo link abierto en otro celular (sin la app de esta cantina) no carga nada
   const otro = await newDevice(browser);
@@ -534,8 +537,14 @@ test('carta fácil de cambiar, menú para clientes, pedido por WhatsApp y modo p
   // ---------- modo práctica: se aprende sin ensuciar las ventas ----------
   await tab(admin, 'Más');
   await admin.getByRole('button', { name: 'Ajustes', exact: true }).click();
-  admin.once('dialog', (d) => void d.accept());
   await admin.getByRole('button', { name: /Prender el modo práctica/ }).click();
+  const alerta = admin.getByRole('alertdialog');
+  await expect(alerta).toBeVisible();
+  await alerta.getByRole('button', { name: 'Cancelar' }).click(); // cancelar no prende nada
+  await expect(alerta).toHaveCount(0);
+  await expect(admin.getByText(/MODO PRÁCTICA/)).toHaveCount(0);
+  await admin.getByRole('button', { name: /Prender el modo práctica/ }).click();
+  await admin.getByRole('alertdialog').getByRole('button', { name: 'Prender', exact: true }).click();
   await expect(admin.getByText(/MODO PRÁCTICA/)).toBeVisible();
 
   await tab(admin, 'Vender');
@@ -561,8 +570,8 @@ test('carta fácil de cambiar, menú para clientes, pedido por WhatsApp y modo p
   // se apaga: vuelve lo real y la venta de práctica no aparece por ningún lado
   await tab(admin, 'Más');
   await admin.getByRole('button', { name: 'Ajustes', exact: true }).click();
-  admin.once('dialog', (d) => void d.accept());
   await admin.getByRole('button', { name: 'Apagar el modo práctica' }).click();
+  await admin.getByRole('alertdialog').getByRole('button', { name: 'Apagar', exact: true }).click();
   await expect(admin.getByText(/MODO PRÁCTICA/)).toHaveCount(0);
   await tab(admin, 'Hoy');
   await expect(main).toContainText('Mesas y pedidos sin cobrar (1)');
