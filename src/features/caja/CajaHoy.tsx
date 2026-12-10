@@ -4,9 +4,9 @@ import { useMemo, useState } from 'react';
 import { formatJornada, hhmm } from '../../domain/jornada';
 import { money, parseMoney } from '../../domain/money';
 import { METHOD_LABEL } from '../../domain/payments';
-import { controlDiff, summarizeDay, unverifiedPayments } from '../../domain/reports';
+import { cashByPerson, controlDiff, pendingCash, summarizeDay, unverifiedPayments, type CashByPerson } from '../../domain/reports';
 import type { Payment } from '../../domain/types';
-import { addGasto, saveResumen, verifyPayment, voidGasto, voidPayment } from '../../data/actions';
+import { addGasto, markRendido, saveResumen, verifyPayment, voidGasto, voidPayment } from '../../data/actions';
 import { useCantina } from '../../data/store';
 import { now } from '../../lib/clock';
 import { notify } from '../../lib/notify';
@@ -31,10 +31,21 @@ export function CajaHoy() {
   const practice = cantina?.practice === true;
   const s = useMemo(() => summarizeDay(jornada, orders, payments, gastos, practice), [jornada, orders, payments, gastos, practice]);
   const pendientes = unverifiedPayments(payments, practice);
+  const efectivoMozos = useMemo(() => cashByPerson(pendingCash(payments, practice)), [payments, practice]);
+  const faltaRendir = new Map(efectivoMozos.map((g) => [g.staffId, g.total]));
   const [closing, setClosing] = useState(false);
   const [addingGasto, setAddingGasto] = useState(false);
   const [busy, setBusy] = useState(false);
   const diff = controlDiff(s);
+
+  async function recibi(g: CashByPerson) {
+    if (!me) return;
+    const name = nameOf(g.staffId, g.name);
+    if (await askConfirm(`¿${name} te dio ${money(g.total)} en efectivo?`, { ok: 'Sí, lo recibí' })) {
+      markRendido(session.cid, g.payments.map((p) => p.id), me.id);
+      notify(`✔ Recibiste ${money(g.total)} de ${name}`, 'ok');
+    }
+  }
 
   async function anular(p: Payment) {
     if (!me) return;
@@ -88,6 +99,36 @@ export function CajaHoy() {
           {diff !== 0 && <> · Puede ser un cobro de más o de menos: revisá las mesas y los cobros de abajo.</>}
         </p>
       </div>
+
+      {efectivoMozos.length > 0 && (
+        <>
+          <SectionTitle>💵 Efectivo que tienen los mozos ({efectivoMozos.length})</SectionTitle>
+          <p className="mb-2 text-sm text-mut">Cuando cada uno te da la plata, contala y tocá Recibí. Si le diste cambio para el vuelto, que te lo devuelva aparte.</p>
+          <div className="grid gap-2">
+            {efectivoMozos.map((g) => (
+              <div key={g.staffId} className="rounded-2xl bg-white p-3">
+                <b className="text-lg">{nameOf(g.staffId, g.name)}</b>
+                <div className="mt-1">
+                  {g.payments.map((p) => (
+                    <div key={p.id} className="flex justify-between border-b border-line py-1 text-sm last:border-0">
+                      <span>
+                        {hhmm(p.at)} · {p.label}
+                      </span>
+                      <span className="tabular-nums">{money(p.amount)}</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-2 text-right text-3xl font-extrabold tabular-nums">{money(g.total)}</div>
+                {me && (
+                  <Btn variant="ok" big className="mt-2 w-full" onClick={() => void recibi(g)}>
+                    Recibí {money(g.total)} ✓
+                  </Btn>
+                )}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
 
       {pendientes.length > 0 && (
         <>
@@ -158,6 +199,7 @@ export function CajaHoy() {
               <tr>
                 <th className="p-2">Persona</th>
                 <th className="p-2 text-right">Efectivo a rendir</th>
+                <th className="p-2 text-right">Falta rendir</th>
                 <th className="p-2 text-right">Transf.</th>
                 <th className="p-2 text-right">A cuenta</th>
                 <th className="p-2 text-right">Vendió</th>
@@ -168,6 +210,7 @@ export function CajaHoy() {
                 <tr key={p.staffId} className="border-t border-line">
                   <td className="p-2 font-semibold">{nameOf(p.staffId, p.name)}</td>
                   <td className="p-2 text-right font-bold">{money(p.efectivo)}</td>
+                  <td className={`p-2 text-right ${faltaRendir.get(p.staffId) ? 'font-bold text-warn' : 'text-mut'}`}>{money(faltaRendir.get(p.staffId) ?? 0)}</td>
                   <td className="p-2 text-right">{money(p.transferencia + p.mp)}</td>
                   <td className="p-2 text-right">{money(p.cuenta)}</td>
                   <td className="p-2 text-right text-mut">{money(p.vendido)}</td>
@@ -212,6 +255,7 @@ export function CajaHoy() {
                   {hhmm(p.at)} · <b>{p.label}</b> · {METHOD_LABEL[p.method]}
                   {p.method === 'cuenta' && p.deudor ? ` de ${p.deudor}` : ''} · {p.byName}
                   {p.verifiedAt ? ' · ✓ llegó' : ''}
+                  {p.aRendir && !p.voidedAt ? (p.rendidoAt ? ' · ✓ rendido' : ' · falta rendir') : ''}
                   {p.voidedAt ? ' · ANULADO' : ''}
                 </span>
                 <b className={p.voidedAt ? 'line-through' : ''}>{money(p.amount)}</b>
@@ -293,7 +337,9 @@ function CierreSheet({ onClose }: { onClose: () => void }) {
   const pendientes = unverifiedPayments(payments, practice);
   const [fondo, setFondo] = useState('');
   const [contado, setContado] = useState('');
-  const esperado = (parseMoney(fondo) ?? 0) + s.porMedio.efectivo - s.gastosCaja;
+  const enMozos = pendingCash(payments, practice);
+  const enMozosTotal = enMozos.reduce((x, p) => x + p.amount, 0);
+  const esperado = (parseMoney(fondo) ?? 0) + s.porMedio.efectivo - enMozosTotal - s.gastosCaja;
   const counted = parseMoney(contado);
   const diff = counted === null ? null : counted - esperado;
 
@@ -320,6 +366,11 @@ function CierreSheet({ onClose }: { onClose: () => void }) {
           ⚠ Hay {plural(pendientes.length, 'transferencia o pago de MP', 'transferencias o pagos de MP')} sin verificar por {money(pendientes.reduce((x, p) => x + p.amount, 0))}. Revisalos en "Hoy".
         </p>
       )}
+      {enMozos.length > 0 && (
+        <p className="mb-3 rounded-2xl bg-orange-50 p-3 font-semibold text-warn">
+          ⚠ Los mozos todavía no te rindieron {money(enMozosTotal)} en efectivo. Pedíselo y confirmalo en "Hoy" antes de cerrar.
+        </p>
+      )}
       <div className="grid gap-3">
         <label className="grid gap-1">
           <span className="text-xs font-bold tracking-wide text-mut uppercase">Fondo inicial (cambio con el que se empezó)</span>
@@ -330,6 +381,12 @@ function CierreSheet({ onClose }: { onClose: () => void }) {
             <span>Efectivo cobrado (con lo que pagaron de deudas)</span>
             <b>{money(s.porMedio.efectivo)}</b>
           </div>
+          {enMozosTotal > 0 && (
+            <div className="flex justify-between">
+              <span>Efectivo que todavía tienen los mozos (sin rendir)</span>
+              <b>−{money(enMozosTotal)}</b>
+            </div>
+          )}
           {s.gastosCaja > 0 && (
             <div className="flex justify-between">
               <span>Gastos pagados con la caja</span>

@@ -1,5 +1,5 @@
 import { minutesSince } from './jornada';
-import type { Cantina, Lugar, Order, OrderItem, OrderStatus, Product, Role, Staff } from './types';
+import type { Cantina, Lugar, Order, OrderItem, OrderStatus, Product, Puesto, Role, Staff } from './types';
 
 /** Minutos a partir de los cuales un pedido sin terminar se marca como demorado. */
 export const LATE_MIN = 10;
@@ -30,10 +30,40 @@ export function isLate(o: Order, now: number): boolean {
 }
 
 /** "Mesa 5", "Para retirar · Juan", "Caja · Ana", "Venta en caja" */
-export function lugarLabel(o: Pick<Order, 'lugar' | 'mesa' | 'cliente'>): string {
+export function lugarLabel(o: Pick<Order, 'lugar' | 'mesa' | 'cliente'> & { envio?: string }): string {
   if (o.lugar === 'mesa') return `Mesa ${o.mesa ?? '?'}`;
+  if (o.lugar === 'retirar' && o.envio) return `🛵 Envío · ${o.cliente ?? ''}`.trim().slice(0, 60);
   if (o.lugar === 'retirar') return `Para retirar · ${o.cliente ?? ''}`.trim();
   return o.cliente ? `Caja · ${o.cliente}` : 'Venta en caja';
+}
+
+export type DeliveredTo = NonNullable<Order['deliveredTo']>;
+
+/** A quién se le entrega según el lugar y el puesto desde donde se toca "Entregado". */
+export function deliverTarget(lugar: Lugar, puesto: Puesto): DeliveredTo {
+  if (lugar === 'mesa') return puesto === 'mesas' ? 'mesa' : 'mozo';
+  return 'cliente';
+}
+
+export const DELIVER_BUTTON: Record<DeliveredTo, string> = {
+  mesa: 'Entregado en la mesa',
+  mozo: 'Se lo di al mozo',
+  cliente: 'Entregado al cliente',
+};
+
+const DELIVERED_CHIP: Record<DeliveredTo, string> = {
+  mozo: 'Entregado al mozo',
+  mesa: 'Entregado en la mesa',
+  cliente: 'Entregado al cliente',
+};
+
+/** Texto del estado de un pedido. Si está entregado, dice a quién y quién lo marcó (si se sabe). */
+export function statusText(o: Pick<Order, 'prepAt' | 'readyAt' | 'deliveredAt' | 'voidedAt' | 'deliveredTo' | 'deliveredBy'>, staff: Pick<Staff, 'id' | 'name'>[] = []): string {
+  const st = orderStatus(o);
+  if (st !== 'entregado') return STATUS_LABEL[st];
+  const base = o.deliveredTo ? DELIVERED_CHIP[o.deliveredTo] : STATUS_LABEL.entregado;
+  const who = o.deliveredBy ? staff.find((s) => s.id === o.deliveredBy)?.name : undefined;
+  return who ? `${base} · ${who}` : base;
 }
 
 // ---------- Carrito ----------

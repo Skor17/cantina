@@ -58,7 +58,7 @@ derecha) → **❓ Cómo se usa**.
 2. Tocá lo que piden. En **Ver pedido** cambiás cantidades o agregás notas ("sin cebolla").
 3. **Enviar a cocina** (o **Enviar a Coordinación**, si hay coordinación). Las bebidas no pasan por cocina:
    las llevás vos.
-4. Cuando la comida está lista, **suena** y aparece en verde. La llevás y tocás **Entregado**.
+4. Cuando la comida está lista, **suena** y aparece en verde. La llevás y tocás **Entregado en la mesa**.
 5. ¿Piden algo más? Entrá a la mesa → **＋ Agregar pedido**.
 6. **Vos no cobrás.** Cuando la mesa quiere pagar: entrá a la mesa → **🧾 Pedir la cuenta**. A la caja le
    suena y la mesa le aparece primero, en naranja. La gente paga en la caja.
@@ -69,7 +69,7 @@ derecha) → **❓ Cómo se usa**.
 ### 📋 Coordinación
 1. **Por mandar a cocina**: los pedidos de comida que cargan los mozos. Revisalos y tocá **Mandar a cocina ✔**.
    La cocina solo ve lo que mandaste, en ese orden.
-2. **Listos para entregar**: lo que la cocina terminó. Cuando sale para la mesa, **Entregado**.
+2. **Listos para entregar**: lo que la cocina terminó. Cuando se la das al mozo, **Se lo di al mozo** (así el mozo ve que ya la tiene y quién se la dio). Para retirar o envío: **Entregado al cliente**.
 3. **En cocina**, **Cuentas pedidas** y **Encargues**: para tener todo a la vista.
 4. Lo que cargás vos (desde **Mesas**) va directo a cocina.
 
@@ -93,7 +93,9 @@ derecha) → **❓ Cómo se usa**.
   - **Paga ahora**: venta directa, por ejemplo una botella de agua. No es de ninguna mesa.
   - **📦 Encargue / retirar**: un pedido a nombre de alguien, con **para cuándo** (ej: "sábado 13 h"). Queda en
     la lista de arriba (aunque sea para otro día): **Avisar** le manda un WhatsApp cuando está listo y
-    **Cobrar** cuando lo retira. No hay delivery.
+    **Cobrar** cuando lo retira.
+  - **🛵 Envío a domicilio** (donas, tortas fritas…): se elige en el mismo encargue y se pide **dirección y teléfono**.
+    La dirección se ve en la lista, en coordinación y en cocina, y **Avisar** abre directo el WhatsApp del cliente.
   - **🏊 Ingreso extra (pileta…)**: entradas de la pileta, alquiler, donación, rifa… toda plata que entra y no es de la carta.
     Siempre por la caja.
 - **Hoy**: cuánto se cobró, los gastos, la ganancia, el **control** (lo vendido tiene que coincidir con la

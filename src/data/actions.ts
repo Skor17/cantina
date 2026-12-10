@@ -11,7 +11,7 @@ import {
 import { lugarLabel } from '../domain/orders';
 import { MENU_TEMPLATE } from '../domain/template';
 import type { DaySummary } from '../domain/reports';
-import type { Gasto, Lugar, Order, PayMethod, Payment, Product, Role, Staff, StockDay } from '../domain/types';
+import type { Gasto, Lugar, Order, PayMethod, Payment, Product, Role, Staff, StockDay, Station } from '../domain/types';
 import type { Debt } from '../domain/payments';
 import { now } from '../lib/clock';
 import { notify } from '../lib/notify';
@@ -249,8 +249,8 @@ export function requestBill(cid: string, orders: Order[]): void {
   background(batch.commit(), 'pedir la cuenta');
 }
 
-export function markDelivered(cid: string, o: Order): void {
-  background(updateDoc(ref(cid, 'orders', o.id), { deliveredAt: now(), done: true }), `marcar entregado ${o.code}`);
+export function markDelivered(cid: string, o: Order, by: string, to: NonNullable<Order['deliveredTo']>): void {
+  background(updateDoc(ref(cid, 'orders', o.id), { deliveredAt: now(), done: true, deliveredBy: by, deliveredTo: to }), `marcar entregado ${o.code}`);
 }
 
 export function voidOrder(cid: string, o: Order, staffId: string, reason: string): void {
@@ -300,10 +300,15 @@ export function debtQueries(cid: string): [Query, Query] {
  * Cobrar y cerrar una mesa: los cobros y el cierre de todos sus pedidos van juntos (todo o nada).
  * Si mientras tanto alguien cerró la misma mesa desde otro celular, no se cobra dos veces: falla entero.
  */
-export function closeTab(cid: string, input: { jornada: string; orderIds: string[]; label: string; lugar: Lugar; parts: PaymentPart[]; by: Who; practice?: boolean }): void {
+export function closeTab(cid: string, input: { jornada: string; orderIds: string[]; label: string; lugar: Lugar; parts: PaymentPart[]; by: Who; practice?: boolean; aRendir?: boolean }): void {
   const batch = writeBatch(db);
   const at = now();
-  for (const part of input.parts) batch.set(doc(col(cid, 'payments')), paymentDoc(input.jornada, input.orderIds, input.label, input.lugar, part, input.by, at, input.practice));
+  for (const part of input.parts) {
+    const p = paymentDoc(input.jornada, input.orderIds, input.label, input.lugar, part, input.by, at, input.practice);
+    // el efectivo que cobra un mozo (no la caja) hay que rendirlo a la caja
+    if (input.aRendir && part.method === 'efectivo') p.aRendir = true;
+    batch.set(doc(col(cid, 'payments')), p);
+  }
   for (const id of input.orderIds) batch.update(ref(cid, 'orders', id), { closedAt: at, closedBy: input.by.id });
   background(batch.commit(), `cerrar ${input.label}`);
 }
@@ -325,6 +330,14 @@ export function voidPayment(cid: string, paymentId: string, staffId: string): vo
 /** La caja vio la transferencia / el pago de MP acreditado en la cuenta. */
 export function verifyPayment(cid: string, paymentId: string, staffId: string): void {
   background(updateDoc(ref(cid, 'payments', paymentId), { verifiedAt: now(), verifiedBy: staffId }), 'marcar el cobro como acreditado');
+}
+
+/** La caja recibió el efectivo que un mozo cobró (rendición). */
+export function markRendido(cid: string, paymentIds: string[], staffId: string): void {
+  const batch = writeBatch(db);
+  const at = now();
+  for (const id of paymentIds) batch.update(ref(cid, 'payments', id), { rendidoAt: at, rendidoBy: staffId });
+  background(batch.commit(), 'confirmar la rendición del efectivo');
 }
 
 export function addGasto(cid: string, input: { jornada: string; concepto: string; monto: number; deCaja: boolean; by: Who; practice?: boolean }): void {
@@ -411,6 +424,18 @@ export function updatePrices(cid: string, changes: Array<{ id: string; price: nu
     const batch = writeBatch(db);
     for (const c of changes.slice(i, i + 400)) batch.update(ref(cid, 'products', c.id), { price: c.price });
     background(batch.commit(), 'cambiar los precios');
+  }
+}
+
+/** Cambia precio, categoría, lugar y/o descripción de varios productos de una vez (pegar lista). */
+export function updateProducts(
+  cid: string,
+  changes: Array<{ id: string; data: Partial<{ price: number; cat: string; station: Station; desc: string }> }>,
+): void {
+  for (let i = 0; i < changes.length; i += 400) {
+    const batch = writeBatch(db);
+    for (const c of changes.slice(i, i + 400)) batch.update(ref(cid, 'products', c.id), c.data);
+    background(batch.commit(), 'cambiar los productos');
   }
 }
 

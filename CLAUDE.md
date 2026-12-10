@@ -14,8 +14,9 @@ Publicada en https://cantina-del-poli.web.app (proyecto Firebase `cantina-del-po
 - Medios de pago: **efectivo**, **transferencia** y **a cuenta** (`method: 'cuenta'`, con nombre y teléfono
   obligatorios). "a cuenta" no es plata: queda en **Anotados** y se cobra después con un cobro que apunta a
   la deuda (`payment.deuda` = id del cobro "a cuenta"). Nada se borra: se anula.
-- **No hay delivery.** Sí hay **encargues / para retirar** (con "para cuándo"), que siguen visibles aunque
-  sean de otro día.
+- **Encargues / para retirar** (con "para cuándo"), que siguen visibles aunque sean de otro día. Hay
+  **envío a domicilio solo para encargues** (donas, tortas fritas…), con dirección y teléfono obligatorios
+  (`order.envio`, `order.tel`).
 - Lo que consume el equipo **se paga** como cualquier mesa.
 - **Pileta, entradas, alquileres** y otros ingresos: solo por la caja, con "Ingreso extra" (pedido de caja con
   un ítem de la categoría `Ingresos extra`).

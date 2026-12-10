@@ -247,6 +247,29 @@ describe('pedidos', () => {
     await assertFails(lucia().doc(P('orders/o1')).update({ deliveredAt: T + 6 }));
   });
 
+  it('entregado: queda quién lo entregó (a nombre propio) y a quién; los celulares viejos siguen andando', async () => {
+    await assertSucceeds(lucia().doc(P('orders/e1')).set(newOrder()));
+    await assertSucceeds(lucia().doc(P('orders/e2')).set(newOrder()));
+    await assertSucceeds(lucia().doc(P('orders/e3')).set(newOrder()));
+    await assertFails(lucia().doc(P('orders/e1')).update({ deliveredAt: T + 5, done: true, deliveredBy: 'carla', deliveredTo: 'mesa' })); // firma como otra persona
+    await assertFails(lucia().doc(P('orders/e1')).update({ deliveredAt: T + 5, done: true, deliveredBy: 'lucia', deliveredTo: 'el vecino' }));
+    await assertFails(lucia().doc(P('orders/e1')).update({ deliveredAt: T + 5, done: true, deliveredBy: 'lucia', deliveredTo: 'mesa', extra: 1 }));
+    await assertSucceeds(lucia().doc(P('orders/e1')).update({ deliveredAt: T + 5, done: true, deliveredBy: 'lucia', deliveredTo: 'mesa' }));
+    await assertFails(lucia().doc(P('orders/e1')).update({ deliveredAt: T + 6, done: true, deliveredBy: 'lucia', deliveredTo: 'mesa' })); // una sola vez
+    await assertSucceeds(lucia().doc(P('orders/e2')).update({ deliveredAt: T + 5, done: true, deliveredBy: 'lucia' }));
+    await assertSucceeds(lucia().doc(P('orders/e3')).update({ deliveredAt: T + 5, done: true })); // versión vieja
+  });
+
+  it('envío a domicilio: solo en encargues, con dirección y teléfono', async () => {
+    const retirar = { lugar: 'retirar', mesa: null, cliente: 'Juan' };
+    await assertSucceeds(lucia().doc(P('orders/v1')).set(newOrder({ ...retirar, envio: 'San Martín 123', tel: '343 501 8450' })));
+    await assertFails(lucia().doc(P('orders/v2')).set(newOrder({ ...retirar, envio: '', tel: '343' })));
+    await assertFails(lucia().doc(P('orders/v3')).set(newOrder({ ...retirar, envio: 'x'.repeat(121), tel: '343' })));
+    await assertFails(lucia().doc(P('orders/v4')).set(newOrder({ ...retirar, envio: 'Calle 1', tel: '1'.repeat(26) })));
+    await assertFails(lucia().doc(P('orders/v5')).set(newOrder({ envio: 'Calle 1', tel: '343' }))); // una mesa no lleva envío
+    await assertFails(lucia().doc(P('orders/v6')).set(newOrder({ tel: '343' })));
+  });
+
   it('cerrar la mesa: una sola vez y a nombre propio', async () => {
     await assertFails(lucia().doc(P('orders/o1')).update({ closedAt: T + 7, closedBy: 'caro' }));
     await assertSucceeds(lucia().doc(P('orders/o1')).update({ closedAt: T + 7, closedBy: 'lucia' }));
@@ -324,6 +347,21 @@ describe('cobros', () => {
     await assertSucceeds(caro().doc(P('payments/transf')).update({ verifiedAt: T + 1, verifiedBy: 'caro' }));
     await assertFails(caro().doc(P('payments/transf')).update({ verifiedAt: T + 2, verifiedBy: 'caro' }));
     await assertFails(caro().doc(P('payments/pay1')).update({ verifiedAt: T + 1, verifiedBy: 'caro' })); // efectivo
+  });
+
+  it('el efectivo que cobra un mozo queda "a rendir"; solo en efectivo', async () => {
+    await assertSucceeds(lucia().doc(P('payments/r1')).set(newPayment({ aRendir: true })));
+    await assertFails(lucia().doc(P('payments/r2')).set(newPayment({ aRendir: false })));
+    await assertFails(lucia().doc(P('payments/r3')).set(newPayment({ aRendir: true, method: 'transferencia', received: null })));
+  });
+
+  it('la caja confirma la rendición una sola vez; los demás no, y solo si estaba a rendir', async () => {
+    await assertSucceeds(lucia().doc(P('payments/r1')).set(newPayment({ aRendir: true })));
+    await assertFails(lucia().doc(P('payments/r1')).update({ rendidoAt: T + 1, rendidoBy: 'lucia' }));
+    await assertFails(caro().doc(P('payments/r1')).update({ rendidoAt: T + 1, rendidoBy: 'carla' }));
+    await assertSucceeds(caro().doc(P('payments/r1')).update({ rendidoAt: T + 1, rendidoBy: 'caro' }));
+    await assertFails(caro().doc(P('payments/r1')).update({ rendidoAt: T + 2, rendidoBy: 'caro' })); // ya confirmado
+    await assertFails(caro().doc(P('payments/pay1')).update({ rendidoAt: T + 1, rendidoBy: 'caro' })); // no era a rendir
   });
 
   it('lo de práctica solo se carga con el modo práctica prendido (no se pueden esconder ventas reales)', async () => {

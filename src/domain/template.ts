@@ -76,7 +76,7 @@ const GROUPS: Group[] = [
     ],
   },
   {
-    cat: 'Todas las tardes', station: 'directo',
+    cat: 'Todas las tardes', station: 'cocina',
     items: [['Torta frita', 500], ['Dona', 700], ['Tostado', 0], ['Choclo', 0]],
   },
   {

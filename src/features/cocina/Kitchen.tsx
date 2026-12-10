@@ -3,14 +3,14 @@
 import { useEffect, useState } from 'react';
 import { compareProducts } from '../../domain/categories';
 import { hhmm, minutesSince } from '../../domain/jornada';
-import { canDeliver, canMarkReady, canStart, canVoid, isLate, lugarLabel, orderStatus, waitsCoord } from '../../domain/orders';
+import { DELIVER_BUTTON, canDeliver, canMarkReady, canStart, canVoid, deliverTarget, isLate, lugarLabel, orderStatus, waitsCoord } from '../../domain/orders';
 import type { Order } from '../../domain/types';
 import { markDelivered, markStage, setProductOut } from '../../data/actions';
 import { useCantina, useNow } from '../../data/store';
 import { audioReady, isSoundOn, keepAwake, setSound, unlockAudio } from '../../lib/alerts';
 import { Btn, Empty, Sheet } from '../../ui/kit';
 import { FaltanteSheet } from '../shared/Faltante';
-import { askVoid } from '../shared/OrderCard';
+import { EnvioLine, askVoid } from '../shared/OrderCard';
 
 type Col = 'nuevo' | 'preparando' | 'listo';
 const COLS: Array<{ id: Col; title: string }> = [
@@ -101,7 +101,8 @@ export function Kitchen() {
 }
 
 function Ticket({ order: o, now: t }: { order: Order; now: number }) {
-  const { session, me, productsById } = useCantina();
+  const { session, me, productsById, puesto } = useCantina();
+  const to = deliverTarget(o.lugar, puesto);
   const late = isLate(o, t);
   const cook = o.items.filter((i) => i.station === 'cocina');
   const direct = o.items.filter((i) => i.station === 'directo');
@@ -117,6 +118,7 @@ function Ticket({ order: o, now: t }: { order: Order; now: number }) {
           {hhmm(o.sentAt)} · {minutesSince(o.sentAt, t)} min
         </span>
       </header>
+      <EnvioLine o={o} />
       <div className="text-sm text-mut">Tomó: {o.byName}</div>
       <ul className="my-2 grid gap-1">
         {cook.map((i, k) => (
@@ -141,8 +143,8 @@ function Ticket({ order: o, now: t }: { order: Order; now: number }) {
           </Btn>
         )}
         {status === 'listo' && canDeliver(o, true) && (
-          <Btn variant="blue" className="flex-1" onClick={() => markDelivered(session.cid, o)}>
-            Entregado
+          <Btn variant="blue" className="flex-1" onClick={() => me && markDelivered(session.cid, o, me.id, to)}>
+            {DELIVER_BUTTON[to]}
           </Btn>
         )}
         {me && canVoid(o, me.role) && (

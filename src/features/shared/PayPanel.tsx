@@ -180,9 +180,10 @@ export function PayPanel({
             </Btn>
           ) : (
             methods.length > 1 && (
-              <button type="button" onClick={() => setSplitting(true)} className="mt-3 text-sm font-semibold text-blue">
-                Pagan una parte con otro medio
-              </button>
+              <Btn variant="ghost" className="mt-3 w-full border-2 border-ink font-bold" onClick={() => setSplitting(true)}>
+                ➕ Pagan una parte con otro medio
+                <span className="block text-sm font-normal text-mut">ej: mitad efectivo y mitad transferencia</span>
+              </Btn>
             )
           )}
         </>

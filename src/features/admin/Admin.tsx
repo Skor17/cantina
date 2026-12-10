@@ -125,7 +125,7 @@ function Settings() {
         <input type="checkbox" checked={cobraCaja} onChange={(e) => setCobraCaja(e.target.checked)} className="h-6 w-6" />
         <span>
           <b>Toda la plata entra por la caja</b>
-          <span className="block text-sm text-mut">Los mozos no cobran: tocan "Pedir la cuenta" y la mesa le aparece a la caja. Si lo destildás, los mozos también pueden cobrar.</span>
+          <span className="block text-sm text-mut">Los mozos no cobran: tocan "Pedir la cuenta" y la mesa le aparece a la caja. Si lo destildás, los mozos cobran sus mesas y después le rinden el efectivo a la caja, que lo confirma en Hoy.</span>
         </span>
       </label>
       <label className="flex items-center gap-3 rounded-2xl bg-white p-3">
@@ -177,6 +177,7 @@ function PublicMenuCard() {
         Con este link (o el QR impreso en las mesas) los clientes ven la carta con precios y arman su pedido para retirar: les abre WhatsApp con el pedido escrito
         {cantina?.whatsapp ? '' : ' (primero cargá el WhatsApp de pedidos arriba)'}. En la caja, el link que viene en el mensaje carga el pedido solo.
       </p>
+      <p className="mt-1 text-sm font-semibold text-warn">Los clientes tienen que armar el pedido desde el link o el QR de la carta. Si escriben a mano al WhatsApp, el pedido no se carga solo.</p>
       <input readOnly value={url} onFocus={(e) => e.target.select()} className={inputClass + ' mt-2 text-sm'} />
       <div className="mt-2 grid grid-cols-2 gap-2">
         <Btn

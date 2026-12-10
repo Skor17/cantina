@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adjustPrice, menuAsText, mergeCarta, parseProductList, priceChanges } from './menu';
+import { adjustPrice, describeChange, menuAsText, mergeCarta, mergeList, parseProductLines, parseProductList, priceChanges } from './menu';
 import { COMBOS_CAT, MENU_TEMPLATE } from './template';
 import type { Product } from './types';
 
@@ -38,6 +38,60 @@ describe('copiar y pegar la carta', () => {
       ['Gaseosa', 2000, 'directo'],
       ['Papas', 3000, 'cocina'],
     ]);
+  });
+});
+
+describe('editar la carta como texto', () => {
+  it('copiar y pegar conserva la descripción y limpia separadores', () => {
+    const menu = [{ ...p('Combo; raro', 100, 'Combos'), desc: 'Pizza;\n+ empanadas\tx' }];
+    const text = menuAsText(menu);
+    expect(text.split('\n')).toHaveLength(1);
+    const [l] = parseProductLines(text);
+    expect(l!.product.name).toBe('Combo raro');
+    expect(l!.product.desc).toBe('Pizza + empanadas x');
+    expect(l!.given).toEqual({ cat: true, station: true, desc: true });
+  });
+
+  it('recuerda qué columnas vinieron y acepta tabs de Excel', () => {
+    const [a, b] = parseProductLines('Dona\t800\nTorta\t500\tPanadería\t\tCaliente');
+    expect(a!.given).toEqual({ cat: false, station: false, desc: false });
+    expect(b!.given).toEqual({ cat: true, station: false, desc: true });
+    expect(b!.product.desc).toBe('Caliente');
+  });
+
+  it('ignora el renglón de encabezado', () => {
+    expect(parseProductList('Nombre;Precio;Categoría;Dónde (cocina o directo);Descripción\nDona;700;Tardes;cocina;')).toHaveLength(1);
+  });
+
+  it('lo copiado de Excel (separado por tabs, con encabezado) se lee entero', () => {
+    const excel = 'Nombre\tPrecio\tCategoría\tDónde\tDescripción\r\nPizza común\t9000\tPizzas\tcocina\tSalsa, queso y aceitunas\r\nTostado\t0\tTodas las tardes\tcocina\t\r\n';
+    const lines = parseProductLines(excel);
+    expect(lines.map((l) => [l.product.name, l.product.price, l.product.cat, l.product.station, l.product.desc])).toEqual([
+      ['Pizza común', 9000, 'Pizzas', 'cocina', 'Salsa, queso y aceitunas'],
+      ['Tostado', 0, 'Todas las tardes', 'cocina', undefined],
+    ]);
+  });
+
+  it('cambia solo lo que vino escrito y es distinto; agrega lo nuevo', () => {
+    const dona: Product = { ...p('Dona', 700, 'Todas las tardes', 'directo'), desc: 'vieja' };
+    const torta = p('Torta frita', 500, 'Todas las tardes', 'directo');
+    const m = mergeList(
+      [dona, torta],
+      parseProductLines('dona;800;;cocina;Con dulce de leche\nTorta frita;500\nHelado;900;Helados'),
+    );
+    expect(m.add.map((x) => x.name)).toEqual(['Helado']);
+    expect(m.change).toEqual([{ product: dona, data: { price: 800, station: 'cocina', desc: 'Con dulce de leche' } }]);
+    expect(describeChange(m.change[0]!, (n) => `$${n}`)).toBe('$700 → $800 · pasa a cocina · descripción nueva');
+  });
+
+  it('la categoría solo cambia si vino escrita', () => {
+    const d = p('Dona', 700, 'A');
+    expect(mergeList([d], parseProductLines('Dona;700;B')).change[0]!.data).toEqual({ cat: 'B' });
+    expect(mergeList([d], parseProductLines('Dona;700')).change).toEqual([]);
+  });
+
+  it('Todas las tardes pasa por cocina', () => {
+    expect(MENU_TEMPLATE.filter((x) => x.cat === 'Todas las tardes').every((x) => x.station === 'cocina')).toBe(true);
   });
 });
 

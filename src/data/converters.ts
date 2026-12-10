@@ -87,6 +87,10 @@ export function toOrder(id: string, d: DocumentData): Order | null {
     prepAt: optNum(d.prepAt),
     readyAt: optNum(d.readyAt),
     deliveredAt: optNum(d.deliveredAt),
+    deliveredBy: optStr(d.deliveredBy),
+    deliveredTo: d.deliveredTo === 'mozo' || d.deliveredTo === 'mesa' || d.deliveredTo === 'cliente' ? d.deliveredTo : undefined,
+    envio: optStr(d.envio)?.slice(0, 120),
+    tel: optStr(d.tel)?.slice(0, 25),
     voidedAt: optNum(d.voidedAt),
     voidReason: optStr(d.voidReason),
     voidedBy: optStr(d.voidedBy),
@@ -119,6 +123,9 @@ export function toPayment(id: string, d: DocumentData): Payment | null {
     voidedBy: optStr(d.voidedBy),
     verifiedAt: optNum(d.verifiedAt),
     verifiedBy: optStr(d.verifiedBy),
+    aRendir: d.aRendir === true ? true : undefined,
+    rendidoAt: optNum(d.rendidoAt),
+    rendidoBy: optStr(d.rendidoBy),
     practice: d.practice === true ? true : undefined,
   };
 }

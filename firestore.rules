@@ -162,6 +162,10 @@ service cloud.firestore {
           || (changedKeys().hasOnly(['verifiedAt', 'verifiedBy']) && unset('verifiedAt')
             && existing().method in ['transferencia', 'mp']
             && isTime(incoming().verifiedAt) && incoming().verifiedBy == myStaffId(cid))
+          // la caja confirma que le rindieron el efectivo que cobró un mozo
+          || (changedKeys().hasOnly(['rendidoAt', 'rendidoBy']) && unset('rendidoAt')
+            && existing().get('aRendir', false) == true
+            && isTime(incoming().rendidoAt) && incoming().rendidoBy == myStaffId(cid))
         );
         allow delete: if false;
       }
@@ -302,7 +306,10 @@ service cloud.firestore {
       let d = incoming();
       let me = myStaffId(cid);
       return d.keys().hasAll(['jornada', 'code', 'seq', 'lugar', 'mesa', 'cliente', 'note', 'items', 'total', 'kitchen', 'by', 'byName', 'sentAt', 'done', 'closedAt'])
-        && d.keys().hasOnly(['jornada', 'code', 'seq', 'lugar', 'mesa', 'cliente', 'note', 'items', 'total', 'kitchen', 'by', 'byName', 'sentAt', 'done', 'closedAt', 'closedBy', 'readyAt', 'deliveredAt', 'coordAt', 'practice'])
+        && d.keys().hasOnly(['jornada', 'code', 'seq', 'lugar', 'mesa', 'cliente', 'note', 'items', 'total', 'kitchen', 'by', 'byName', 'sentAt', 'done', 'closedAt', 'closedBy', 'readyAt', 'deliveredAt', 'coordAt', 'practice', 'envio', 'tel'])
+        // envío a domicilio: solo en encargues, con dirección y teléfono
+        && (!('envio' in d) || (d.lugar == 'retirar' && isName(d.envio, 120)))
+        && (!('tel' in d) || (d.lugar == 'retirar' && isName(d.tel, 25)))
         // lo carga Coordinación: va directo a cocina
         && (!('coordAt' in d) || (isTime(d.coordAt) && d.kitchen == true && isCoord(cid)))
         && practiceOk(cid)
@@ -342,7 +349,11 @@ service cloud.firestore {
           keys.hasOnly(['billAt']) && unset('billAt') && isTime(incoming().billAt) && existing().closedAt == null
         ) || (
           // entregado en la mesa
-          keys.hasOnly(['deliveredAt', 'done']) && unset('deliveredAt') && isTime(incoming().deliveredAt) && incoming().done == true
+          // (quién lo entregó y a quién son opcionales: los celulares viejos mandan solo deliveredAt y done)
+          keys.hasOnly(['deliveredAt', 'done', 'deliveredBy', 'deliveredTo']) && keys.hasAll(['deliveredAt', 'done'])
+          && unset('deliveredAt') && isTime(incoming().deliveredAt) && incoming().done == true
+          && (!('deliveredBy' in incoming()) || incoming().deliveredBy == me)
+          && (!('deliveredTo' in incoming()) || incoming().deliveredTo in ['mozo', 'mesa', 'cliente'])
         ) || (
           // mesa cobrada y cerrada (con "solo la caja cobra", solo la caja)
           keys.hasOnly(['closedAt', 'closedBy']) && existing().closedAt == null
@@ -362,9 +373,10 @@ service cloud.firestore {
     function validPayment(cid) {
       let d = incoming();
       return d.keys().hasAll(['jornada', 'orderIds', 'label', 'lugar', 'amount', 'method', 'by', 'byName', 'at'])
-        && d.keys().hasOnly(['jornada', 'orderIds', 'label', 'lugar', 'amount', 'method', 'received', 'deudor', 'tel', 'deuda', 'by', 'byName', 'at', 'practice'])
+        && d.keys().hasOnly(['jornada', 'orderIds', 'label', 'lugar', 'amount', 'method', 'received', 'deudor', 'tel', 'deuda', 'by', 'byName', 'at', 'practice', 'aRendir'])
         && practiceOk(cid)
         && canCharge(cid)
+        && (!('aRendir' in d) || (d.aRendir == true && d.method == 'efectivo'))
         && isJornada(d.jornada)
         && d.orderIds is list && d.orderIds.size() > 0 && d.orderIds.size() <= 60
         && isName(d.label, 60) && d.lugar in ['mesa', 'caja', 'retirar']

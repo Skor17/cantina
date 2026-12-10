@@ -1,6 +1,7 @@
 // Arranque: según el link y la sesión guardada, muestra el menú para clientes, unirse con el link,
 // la bienvenida o la app. También recibe los pedidos de WhatsApp que se abren en el celular de la caja.
 import { useCallback, useEffect, useState } from 'react';
+import { parseCuentaHash } from '../domain/cuentaLink';
 import { parseMenuHash, parsePedidoHash } from '../domain/pedidoLink';
 import type { Puesto } from '../domain/types';
 import { resetDevice, finishGoogleRedirect, type GoogleResume } from '../data/actions';
@@ -8,6 +9,7 @@ import { auth } from '../data/firebase';
 import { clearSession, loadPuesto, loadSession, parseInvite, savePuesto, saveSession, type Session } from '../data/session';
 import { CantinaProvider } from '../data/store';
 import { Join, Revoked, Welcome } from '../features/onboarding/Onboarding';
+import { CuentaPublica } from '../features/publico/CuentaPublica';
 import { PublicMenu } from '../features/publico/PublicMenu';
 import { stashImport } from '../lib/importPedido';
 import { requestPersistentStorage } from '../lib/storage';
@@ -22,6 +24,7 @@ export function App() {
   const [session, setSession] = useState<Session | null>(loadSession);
   const [invite, setInvite] = useState(() => parseInvite(location.hash));
   const [menuFor, setMenuFor] = useState(() => parseMenuHash(location.hash));
+  const [cuentaFor, setCuentaFor] = useState(() => parseCuentaHash(location.hash));
   const [pedidoAjeno, setPedidoAjeno] = useState(false);
   const [revoked, setRevoked] = useState(false);
   const [resume, setResume] = useState<GoogleResume | null>(null);
@@ -53,6 +56,7 @@ export function App() {
     const onHash = () => {
       setInvite(parseInvite(location.hash));
       setMenuFor(parseMenuHash(location.hash));
+      setCuentaFor(parseCuentaHash(location.hash));
       takePedido();
     };
     window.addEventListener('hashchange', onHash);
@@ -90,6 +94,7 @@ export function App() {
 
   // el menú para clientes no necesita sesión ni nada del equipo
   if (menuFor) return <PublicMenu cid={menuFor.cid} />;
+  if (cuentaFor) return <CuentaPublica raw={cuentaFor.raw} />;
 
   let screen;
   if (!ready) screen = <Splash />;

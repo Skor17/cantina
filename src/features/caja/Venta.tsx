@@ -10,7 +10,7 @@ import { hhmm } from '../../domain/jornada';
 import { money } from '../../domain/money';
 import { findPedidoInText } from '../../domain/pedidoLink';
 import { toggleInCart, cartToItems, itemsTotal, needsKitchen, orderStatus, qtyByProduct, type CartLine } from '../../domain/orders';
-import { buildOrder } from '../../domain/orders';
+import { DELIVER_BUTTON, buildOrder } from '../../domain/orders';
 import { changeFor } from '../../domain/payments';
 import { tabKeyOf } from '../../domain/tabs';
 import { EXTRA_CAT, EXTRA_CONCEPTS } from '../../domain/template';
@@ -26,6 +26,7 @@ import { notify } from '../../lib/notify';
 import { IMPORT_EVENT, markImported, stashImport, takeImport } from '../../lib/importPedido';
 import { usePersisted } from '../../lib/usePersisted';
 import { Btn, Sheet, inputClass } from '../../ui/kit';
+import { EnvioLine } from '../shared/OrderCard';
 import { Composer, useSendOrder, type Dest } from '../mesas/Composer';
 import { TableView, avisarListo } from '../mesas/TableView';
 import { CartLines } from '../shared/Cart';
@@ -43,6 +44,9 @@ export function Venta() {
   const [composer, setComposer] = useState<Dest | null>(null);
   const [pasting, setPasting] = useState(false);
   const [para, setPara] = useState('');
+  const [envio, setEnvio] = useState(false);
+  const [dir, setDir] = useState('');
+  const [tel, setTel] = useState('');
   const [extra, setExtra] = useState(false);
   const build = useSendOrder();
   const cartRef = useRef(cart);
@@ -86,6 +90,9 @@ export function Venta() {
     setCart([]);
     setName('');
     setPara('');
+    setEnvio(false);
+    setDir('');
+    setTel('');
     setMode('ahora');
     setOpen(false);
     // arriba está la lista "Para retirar": que quede a la vista para la próxima venta
@@ -106,11 +113,12 @@ export function Venta() {
   async function saveForPickup() {
     const who = name.trim().slice(0, 40);
     if (!who) return notify('Escribí a nombre de quién es el pedido.', 'warn');
+    if (envio && (!dir.trim() || !tel.trim())) return notify('Para el envío a domicilio hacen falta la dirección y el teléfono.', 'warn');
     // mismo nombre = misma cuenta: si son dos personas distintas, que se distingan
     const key = tabKeyOf({ id: '', lugar: 'retirar', mesa: null, cliente: who });
     if (tabs.some((t) => t.key === key) && !(await askConfirm(`Ya hay un pedido sin cobrar a nombre de ${who}. Se van a cobrar juntos. ¿Es la misma persona? (Si no, tocá "No" y agregale la inicial del apellido.)`, { ok: 'Sí, es la misma', cancel: 'No' }))) return;
     const note = para.trim() ? `Para: ${para.trim()}` : '';
-    if (build(cart, 'retirar', null, who, note)) reset();
+    if (build(cart, 'retirar', null, who, note, envio ? { dir, tel } : undefined)) reset();
   }
 
   return (
@@ -165,11 +173,31 @@ export function Venta() {
           />
         )}
         {mode === 'retirar' && (
+          <div className="mt-3 grid grid-cols-2 gap-1 rounded-2xl bg-white p-1" role="tablist" aria-label="Cómo lo recibe">
+            {(
+              [
+                [false, '🏃 Lo retira'],
+                [true, '🛵 Envío a domicilio'],
+              ] as const
+            ).map(([v, label]) => (
+              <button key={label} type="button" role="tab" aria-selected={envio === v} onClick={() => setEnvio(v)} className={`rounded-xl py-3 font-bold ${envio === v ? 'bg-brand text-white' : 'text-mut'}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        {mode === 'retirar' && envio && (
+          <>
+            <input value={dir} maxLength={120} onChange={(e) => setDir(e.target.value)} placeholder="Dirección (calle, número, barrio)" aria-label="Dirección del envío" className={inputClass + ' mt-2'} />
+            <input value={tel} maxLength={25} inputMode="tel" onChange={(e) => setTel(e.target.value)} placeholder="Teléfono (para avisarle por WhatsApp)" aria-label="Teléfono del cliente" className={inputClass + ' mt-2'} />
+          </>
+        )}
+        {mode === 'retirar' && (
           <input
             value={para}
             maxLength={80}
             onChange={(e) => setPara(e.target.value)}
-            placeholder="¿Para cuándo? y teléfono (ej: sábado 20 hs · 343 501 8450)"
+            placeholder={envio ? '¿Para cuándo? (ej: sábado 20 hs)' : '¿Para cuándo? y teléfono (ej: sábado 20 hs · 343 501 8450)'}
             aria-label="Para cuándo es el encargue"
             className={inputClass + ' mt-2'}
           />
@@ -182,7 +210,7 @@ export function Venta() {
               <p className="mb-3 text-sm text-mut">
                 Queda en la lista de arriba{kitchen ? ' y va a cocina' : ''}. Se cobra cuando lo retiran, o antes si ya pagó (tocá "Cobrar" en la lista). También puede quedar a cuenta.
               </p>
-              <Btn big disabled={!items.length || !name.trim()} onClick={saveForPickup}>
+              <Btn big disabled={!items.length || !name.trim() || (envio && (!dir.trim() || !tel.trim()))} onClick={saveForPickup}>
                 Guardar pedido para retirar · {money(total)}
               </Btn>
             </>
@@ -213,7 +241,7 @@ export function pendingPickups(orders: Order[]): Order[] {
 }
 
 function ParaRetirar({ onCobrar }: { onCobrar: (tabKey: string) => void }) {
-  const { session, orders, olderPickups, cantina } = useCantina();
+  const { session, me, orders, olderPickups, cantina } = useCantina();
   const pending = [...olderPickups, ...pendingPickups(orders)];
   if (!pending.length) return null;
   return (
@@ -231,14 +259,15 @@ function ParaRetirar({ onCobrar }: { onCobrar: (tabKey: string) => void }) {
                 {unpaid ? <b className="text-brand">paga al retirar</b> : <span className="text-ok">pagado</span>}
                 {olderPickups.includes(o) ? ` · encargado el ${formatJornada(o.jornada)}` : ''}
               </div>
+              <EnvioLine o={o} />
               {o.note && <div className="text-sm font-semibold">📝 {o.note}</div>}
             </div>
             {(st === 'nuevo' || st === 'preparando') && <span className="rounded-full bg-orange-100 px-3 py-1 text-sm font-bold text-orange-800">🔥 en cocina</span>}
             {st === 'listo' && (
               <>
                 <span className="rounded-full bg-green-100 px-3 py-1 text-sm font-bold text-green-800">✅ listo</span>
-                <Btn variant="ghost" onClick={() => avisarListo(o.cliente, cantina?.name ?? 'la cantina')}>
-                  📲 Avisar
+                <Btn variant="ghost" onClick={() => avisarListo(o, cantina?.name ?? 'la cantina')}>
+                  📲 {o.envio ? 'Avisar que salió' : 'Avisar'}
                 </Btn>
               </>
             )}
@@ -246,8 +275,8 @@ function ParaRetirar({ onCobrar }: { onCobrar: (tabKey: string) => void }) {
               <Btn onClick={() => onCobrar(tabKeyOf(o))}>Cobrar</Btn>
             ) : (
               st === 'listo' && (
-                <Btn variant="ok" onClick={() => markDelivered(session.cid, o)}>
-                  Entregado
+                <Btn variant="ok" onClick={() => me && markDelivered(session.cid, o, me.id, 'cliente')}>
+                  {DELIVER_BUTTON.cliente}
                 </Btn>
               )
             )}
@@ -278,7 +307,7 @@ function PasteSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
         En WhatsApp mantené apretado el mensaje del cliente y tocá <b>Copiar</b>. Después mantené apretado acá abajo y tocá <b>Pegar</b>.
       </p>
       <textarea className={inputClass + ' h-40 text-base'} value={text} onChange={(e) => setText(e.target.value)} placeholder="Pegá el mensaje acá" aria-label="Mensaje del cliente" />
-      {text.trim() && !found && <p className="mt-2 text-sm font-semibold text-warn">No encuentro el pedido en ese texto. Copiá el mensaje completo, con el link del final.</p>}
+      {text.trim() && !found && <p className="mt-2 text-sm font-semibold text-warn">No encuentro el pedido en ese texto. Solo se cargan solos los pedidos armados desde la carta online (el link o el QR): traen un link al final. Si el cliente escribió a mano, cargalo vos acá en Vender.</p>}
       {otherCantina && <p className="mt-2 text-sm font-semibold text-bad">Ese pedido es para otra cantina.</p>}
       <Btn big className="mt-3" disabled={!found || otherCantina} onClick={load}>
         {found && !otherCantina ? `Cargar el pedido de ${found.pedido.name || 'WhatsApp'}` : 'Cargar el pedido'}

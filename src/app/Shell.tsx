@@ -4,7 +4,9 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { compareProducts } from '../domain/categories';
 import { canCharge, lugarLabel, orderStatus, waitsCoord } from '../domain/orders';
+import { money } from '../domain/money';
 import { debtorsFrom } from '../domain/payments';
+import { pendingCash, unverifiedPayments } from '../domain/reports';
 import type { Puesto, Role } from '../domain/types';
 import { leaveCantina, publishPublicMenu, type PublicMenu } from '../data/actions';
 import { puestosFor } from '../data/session';
@@ -111,7 +113,7 @@ export function PuestoPicker({ allowed, onPick }: { allowed: Puesto[]; onPick: (
 }
 
 function PuestoShell({ puesto, onPuesto, onLeave }: { puesto: Puesto; onPuesto: (p: Puesto) => void; onLeave: () => void }) {
-  const { me, cantina, sync, orders, faltantes, tabs: openTabs, session, jornada, debts, olderPickups } = useCantina();
+  const { me, cantina, sync, orders, faltantes, tabs: openTabs, session, jornada, debts, olderPickups, payments } = useCantina();
   const [menuOpen, setMenuOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [installHidden, setInstallHidden] = usePersisted<boolean>('cantina-instalar-oculto', false);
@@ -139,6 +141,8 @@ function PuestoShell({ puesto, onPuesto, onLeave }: { puesto: Puesto; onPuesto: 
   const toCoord = orders.filter((o) => waitsCoord(o, cantina)).length;
   const mozoCobra = me ? canCharge(me.role, cantina) : false;
   const debtors = debtorsFrom(debts).filter((d) => d.saldo > 0).length;
+  // lo que la caja tiene que confirmar en "Hoy": transferencias sin ver llegar + efectivo que los mozos no rindieron
+  const toConfirm = puesto === 'caja' ? unverifiedPayments(payments, cantina?.practice === true).length + pendingCash(payments, cantina?.practice === true).length : 0;
   const tabsByPuesto: Record<Puesto, TabDef[]> = {
     mesas: [
       { id: 'mesas', icon: '🍽️', label: 'Mesas', badge: myReady, el: <Mesas defaultScope="mine" /> },
@@ -152,7 +156,7 @@ function PuestoShell({ puesto, onPuesto, onLeave }: { puesto: Puesto; onPuesto: 
     caja: [
       { id: 'mesas', icon: '🍽️', label: 'Mesas', badge: billsAsked || allReady || undefined, el: <Mesas defaultScope="all" /> },
       { id: 'vender', icon: '🛒', label: 'Vender', badge: pickupsReady || undefined, el: <Venta /> },
-      { id: 'hoy', icon: '💰', label: 'Hoy', badge: openTabs.length || undefined, el: <CajaHoy /> },
+      { id: 'hoy', icon: '💰', label: 'Hoy', badge: toConfirm || undefined, el: <CajaHoy /> },
       { id: 'anotados', icon: '📒', label: 'Anotados', badge: debtors || undefined, el: <Anotados /> },
       { id: 'stock', icon: '📦', label: 'Stock', badge: faltantes.length, el: <Stock /> },
       { id: 'mas', icon: '📊', label: 'Más', el: <Mas /> },
@@ -376,7 +380,8 @@ function UserSheet({
  * pedido para mandar. Caja: suena cuando una mesa pide la cuenta. Quien tomó un pedido: suena cuando está listo.
  */
 function useOrderAlerts(puesto: Puesto) {
-  const { me, orders, sync, cantina, tabs } = useCantina();
+  const { me, orders, sync, cantina, tabs, payments } = useCantina();
+  const prevCash = useRef<Set<string> | null>(null);
   const prevNew = useRef<Set<string> | null>(null);
   const prevBills = useRef<Set<string> | null>(null);
   const prevReady = useRef<Set<string> | null>(null);
@@ -414,6 +419,21 @@ function useOrderAlerts(puesto: Puesto) {
     }
     prevReady.current = new Set(ready.map((o) => o.id));
   }, [orders, me, sync.loaded, puesto, cantina, tabs]);
+
+  // Caja: avisa cuando un mozo cobra efectivo (después te lo tiene que rendir). No avisa al cargar ni en práctica distinta.
+  useEffect(() => {
+    if (!me || !sync.loaded || puesto !== 'caja') return;
+    const practice = cantina?.practice === true;
+    const pend = pendingCash(payments, practice);
+    if (prevCash.current) {
+      const fresh = pend.filter((p) => !prevCash.current!.has(p.id));
+      if (fresh.length) {
+        beep(2);
+        for (const p of fresh) notify(`💵 ${p.byName} cobró ${p.label} en efectivo: ${money(p.amount)}. Te lo tiene que rendir.`, 'ok');
+      }
+    }
+    prevCash.current = new Set(pend.map((p) => p.id));
+  }, [payments, me, sync.loaded, puesto, cantina?.practice]);
 }
 
 /** Tareas de fondo: habilitar el audio con el primer toque y corregir la hora del celular. */

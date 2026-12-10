@@ -7,11 +7,11 @@
 // - Combos para llevar: la descripción dice qué trae cada combo (se cambia tocando el nombre).
 import { useMemo, useState } from 'react';
 import { DEFAULT_CATEGORY, compareProducts, groupByCategory, isDrinkCategory, matchesSearch } from '../../domain/categories';
-import { menuAsText, mergeCarta, parseProductList, priceChanges } from '../../domain/menu';
+import { describeChange, menuAsText, mergeCarta, mergeList, parseProductLines, priceChanges } from '../../domain/menu';
 import { COMBOS_CAT, MENU_TEMPLATE } from '../../domain/template';
 import { money, parseMoney } from '../../domain/money';
 import type { Product, Station } from '../../domain/types';
-import { importProducts, renameCategory, saveProduct, setProductOut, updatePrices } from '../../data/actions';
+import { importProducts, renameCategory, saveProduct, setProductOut, updatePrices, updateProducts } from '../../data/actions';
 import { useCantina } from '../../data/store';
 import { notify } from '../../lib/notify';
 import { plural } from '../../lib/text';
@@ -370,15 +370,15 @@ function PriceSheet({ onClose }: { onClose: () => void }) {
 function ImportSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { session, products } = useCantina();
   const [text, setText] = useState('');
-  const list = parseProductList(text);
-  // lo que ya está (mismo nombre) cambia de precio; lo nuevo se agrega. Nunca borra nada.
-  const m = mergeCarta(products, list, true);
-  const nothing = !m.add.length && !m.update.length;
+  const lines = parseProductLines(text);
+  // lo que ya está (mismo nombre) cambia; lo nuevo se agrega. Nunca borra nada.
+  const m = mergeList(products, lines);
+  const nothing = !m.add.length && !m.change.length;
   return (
     <Sheet open={open} onClose={onClose} title="Pegar lista de precios">
       <p className="mb-2 text-mut">
-        Un producto por renglón: <b>Nombre;Precio;Categoría</b>. Si el producto ya está (mismo nombre), le cambia el precio; si no está, lo agrega.
-        Sirve pegar tres columnas de Excel, la carta que copió otro grupo, o la lista que te arma Claude a partir de un PDF.
+        Un producto por renglón: <b>Nombre;Precio;Categoría;cocina o directo;Descripción</b> (lo del final es opcional). Para editar la carta entera:
+        tocá Copiar la carta, cambiala donde quieras (notas, Excel) y pegala acá.
       </p>
       <textarea
         className={inputClass + ' h-48 font-mono text-base'}
@@ -387,16 +387,14 @@ function ImportSheet({ open, onClose }: { open: boolean; onClose: () => void }) 
         placeholder={'Pizza común;9500;Pizzas' + String.fromCharCode(10) + 'Pepsi lata;1800;Gaseosas'}
       />
       <p className="my-2 font-semibold">
-        {nothing ? 'Nada para cambiar todavía' : `${plural(m.update.length, 'precio cambia', 'precios cambian')} · ${plural(m.add.length, 'producto nuevo', 'productos nuevos')}`}
+        {nothing ? 'Nada para cambiar todavía' : `${plural(m.change.length, 'producto cambia', 'productos cambian')} · ${plural(m.add.length, 'producto nuevo', 'productos nuevos')}`}
       </p>
       {!nothing && (
         <div className="mb-2 max-h-48 overflow-y-auto rounded-2xl bg-white p-2 text-sm">
-          {m.update.map((u) => (
-            <div key={u.product.id} className="flex justify-between gap-2">
-              <span>{u.product.name}</span>
-              <span className="tabular-nums">
-                <span className="text-mut line-through">{money(u.product.price)}</span> → <b>{money(u.price)}</b>
-              </span>
+          {m.change.map((c) => (
+            <div key={c.product.id} className="flex justify-between gap-2">
+              <b>{c.product.name}</b>
+              <span className="text-right">{describeChange(c, money)}</span>
             </div>
           ))}
           {m.add.map((p) => (
@@ -414,8 +412,8 @@ function ImportSheet({ open, onClose }: { open: boolean; onClose: () => void }) 
         disabled={nothing}
         onClick={() => {
           if (m.add.length) importProducts(session.cid, m.add);
-          if (m.update.length) updatePrices(session.cid, m.update.map((u) => ({ id: u.product.id, price: u.price })));
-          notify(`✔ ${plural(m.update.length, 'precio cambiado', 'precios cambiados')}, ${plural(m.add.length, 'producto agregado', 'productos agregados')}`, 'ok');
+          if (m.change.length) updateProducts(session.cid, m.change.map((c) => ({ id: c.product.id, data: c.data })));
+          notify(`✔ ${plural(m.change.length, 'producto cambiado', 'productos cambiados')}, ${plural(m.add.length, 'producto agregado', 'productos agregados')}`, 'ok');
           setText('');
           onClose();
         }}

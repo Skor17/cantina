@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EXTRA_CAT, aggregate, controlDiff, summarizeDay, unpaidOrders, unverifiedPayments } from './reports';
+import { EXTRA_CAT, aggregate, cashByPerson, controlDiff, pendingCash, summarizeDay, unpaidOrders, unverifiedPayments } from './reports';
 import type { Gasto, Lugar, Order, Payment } from './types';
 
 const T = Date.parse('2026-12-05T21:00:00-03:00');
@@ -69,6 +69,24 @@ describe('resumen de la jornada', () => {
     expect(p.cobrado).toBe(9000);
     expect(p.gastos).toBe(0);
     expect(unverifiedPayments([...payments, pay(['9'], 9000, 'mp', 'lu', { practice: true })], true).map((x) => x.amount)).toEqual([9000]);
+  });
+
+  it('efectivo que los mozos todavía no rindieron, por persona', () => {
+    const list = [
+      pay(['a'], 1000, 'efectivo', 'lu', { aRendir: true, at: T + 5 }),
+      pay(['b'], 2000, 'efectivo', 'lu', { aRendir: true, at: T + 1 }),
+      pay(['c'], 4000, 'efectivo', 'ma', { aRendir: true }),
+      pay(['d'], 500, 'efectivo', 'lu', { aRendir: true, rendidoAt: T }), // ya rendido
+      pay(['e'], 700, 'efectivo', 'lu', { aRendir: true, voidedAt: T }), // anulado
+      pay(['f'], 900, 'efectivo', 'lu'), // lo cobró la caja
+      pay(['g'], 800, 'efectivo', 'lu', { aRendir: true, practice: true }),
+    ];
+    const pending = pendingCash(list);
+    expect(pending.map((p) => p.amount).sort()).toEqual([1000, 2000, 4000]);
+    const groups = cashByPerson(pending);
+    expect(groups.map((g) => [g.staffId, g.total])).toEqual([['ma', 4000], ['lu', 3000]]);
+    expect(groups[1]!.payments.map((p) => p.amount)).toEqual([2000, 1000]); // por hora
+    expect(pendingCash(list, true).map((p) => p.amount)).toEqual([800]);
   });
 
   it('transferencias y MP sin verificar', () => {

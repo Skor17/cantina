@@ -114,6 +114,10 @@ export interface Order {
   mesa: number | null;
   /** Nombre del cliente: obligatorio para retirar, opcional en la caja (para llamarlo cuando esté listo). */
   cliente: string | null;
+  /** Envío a domicilio (solo encargues): dirección de entrega. */
+  envio?: string;
+  /** Teléfono del cliente (encargues con envío, para avisarle por WhatsApp). */
+  tel?: string;
   note: string;
   items: OrderItem[];
   total: number;
@@ -128,6 +132,10 @@ export interface Order {
   prepAt?: number;
   readyAt?: number;
   deliveredAt?: number;
+  /** staffId de quien marcó el pedido como entregado. */
+  deliveredBy?: string;
+  /** A quién se lo entregó: al mozo (para llevarlo), en la mesa, o al cliente (retirar / caja). */
+  deliveredTo?: 'mozo' | 'mesa' | 'cliente';
   voidedAt?: number;
   voidReason?: string;
   voidedBy?: string;
@@ -168,6 +176,11 @@ export interface Payment {
   /** Transferencia o MP que la caja ya vio acreditada en la cuenta. */
   verifiedAt?: number;
   verifiedBy?: string;
+  /** Efectivo cobrado fuera de la caja (por un mozo): lo tiene que rendir a la caja. */
+  aRendir?: boolean;
+  /** La caja confirmó que recibió ese efectivo. */
+  rendidoAt?: number;
+  rendidoBy?: string;
   practice?: boolean;
 }
 

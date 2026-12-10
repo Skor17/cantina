@@ -1,6 +1,6 @@
 // Un pedido (comanda) dentro de una mesa: estado, ítems y acciones (entregar, anular, mostrar).
 import { hhmm, minutesSince } from '../../domain/jornada';
-import { STATUS_LABEL, canDeliver, canVoid, isLate, lugarLabel, orderStatus } from '../../domain/orders';
+import { DELIVER_BUTTON, canDeliver, canVoid, deliverTarget, isLate, lugarLabel, orderStatus, statusText } from '../../domain/orders';
 import type { Order, OrderStatus } from '../../domain/types';
 import { markDelivered, voidOrder } from '../../data/actions';
 import { useCantina } from '../../data/store';
@@ -21,9 +21,21 @@ export async function askVoid(cid: string, o: Order, staffId: string): Promise<v
   if (reason !== null) voidOrder(cid, o, staffId, reason.trim() || 'sin motivo');
 }
 
+/** Dirección y teléfono de un envío a domicilio (no muestra nada si no es envío). */
+export function EnvioLine({ o, className = 'text-sm font-semibold' }: { o: Pick<Order, 'envio' | 'tel'>; className?: string }) {
+  if (!o.envio) return null;
+  return (
+    <div className={className}>
+      🛵 {o.envio}
+      {o.tel ? ` · 📞 ${o.tel}` : ''}
+    </div>
+  );
+}
+
 export function OrderCard({ order: o, onShow, showAlways = false }: { order: Order; onShow?: () => void; showAlways?: boolean }) {
-  const { session, me, pendingIds } = useCantina();
+  const { session, me, pendingIds, puesto, staff } = useCantina();
   const t = now();
+  const to = deliverTarget(o.lugar, puesto);
   const status = orderStatus(o);
   const late = isLate(o, t);
   return (
@@ -34,9 +46,10 @@ export function OrderCard({ order: o, onShow, showAlways = false }: { order: Ord
           <span className={`text-sm ${late ? 'font-bold text-bad' : 'text-mut'}`}>
             {hhmm(o.sentAt)} · {minutesSince(o.sentAt, t)} min
           </span>
-          <span className={`rounded-full px-3 py-1 text-sm font-bold ${STATUS_CHIP[status]}`}>{STATUS_LABEL[status]}</span>
+          <span className={`rounded-full px-3 py-1 text-sm font-bold ${STATUS_CHIP[status]}`}>{statusText(o, staff)}</span>
         </span>
       </header>
+      <EnvioLine o={o} />
       <ul className="my-2">
         {o.items.map((i, k) => (
           <li key={k}>
@@ -53,8 +66,8 @@ export function OrderCard({ order: o, onShow, showAlways = false }: { order: Ord
         </span>
         <span className="flex gap-2">
           {status !== 'anulado' && canDeliver(o) && (
-            <Btn variant="ok" onClick={() => markDelivered(session.cid, o)}>
-              Entregado
+            <Btn variant="ok" onClick={() => me && markDelivered(session.cid, o, me.id, to)}>
+              {DELIVER_BUTTON[to]}
             </Btn>
           )}
           {onShow && status !== 'anulado' && (showAlways || status === 'nuevo' || status === 'preparando') && (
@@ -80,6 +93,7 @@ export function TicketView({ order: o, onClose }: { order: Order; onClose: () =>
       <p className="text-mut">Mostrale esta pantalla a cocina · tocá para cerrar</p>
       <div className="mt-2 text-6xl font-extrabold">{o.code}</div>
       <div className="text-3xl font-bold">{lugarLabel(o)}</div>
+      <EnvioLine o={o} className="text-2xl font-semibold" />
       <ul className="mt-4 grid gap-2">
         {o.items.map((i, k) => (
           <li key={k} className="text-3xl">

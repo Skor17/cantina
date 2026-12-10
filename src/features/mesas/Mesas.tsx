@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { minutesSince } from '../../domain/jornada';
 import { money } from '../../domain/money';
-import { lugarLabel, orderStatus } from '../../domain/orders';
+import { DELIVER_BUTTON, deliverTarget, lugarLabel, orderStatus } from '../../domain/orders';
 import type { Tab } from '../../domain/tabs';
 import { markDelivered } from '../../data/actions';
 import { useCantina, useNow } from '../../data/store';
@@ -13,7 +13,7 @@ import { Composer, NewTableSheet, type Dest } from './Composer';
 import { TableView } from './TableView';
 
 export function Mesas({ defaultScope }: { defaultScope: 'mine' | 'all' }) {
-  const { session, me, tabs: allTabs, orders } = useCantina();
+  const { session, me, tabs: allTabs, orders, puesto } = useCantina();
   const tabs = allTabs.filter((t) => t.lugar === 'mesa');
   const [scope, setScope] = usePersisted<'mine' | 'all'>(`cantina-mesas-scope-${defaultScope}`, defaultScope);
   const [picking, setPicking] = useState(false);
@@ -37,8 +37,8 @@ export function Mesas({ defaultScope }: { defaultScope: 'mine' | 'all' }) {
               <span className="flex-1 font-semibold">
                 ✅ <b>{lugarLabel(o)}</b> · {o.code} — LISTO
               </span>
-              <Btn variant="ok" onClick={() => markDelivered(session.cid, o)}>
-                Entregado
+              <Btn variant="ok" onClick={() => me && markDelivered(session.cid, o, me.id, deliverTarget(o.lugar, puesto))}>
+                {DELIVER_BUTTON[deliverTarget(o.lugar, puesto)]}
               </Btn>
             </div>
           ))}

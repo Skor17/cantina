@@ -26,7 +26,7 @@ export interface Dest {
 /** Arma un pedido y lo envía (los de venta directa en caja los guarda la caja junto con su cobro). */
 export function useSendOrder() {
   const { session, me, cantina, orders, productsById, jornada, isOut, sync, puesto } = useCantina();
-  return (cart: CartLine[], lugar: Lugar, mesa: number | null, cliente: string | null, note: string): Omit<Order, 'id'> | null => {
+  return (cart: CartLine[], lugar: Lugar, mesa: number | null, cliente: string | null, note: string, envio?: { dir: string; tel: string }): Omit<Order, 'id'> | null => {
     if (!me) return null;
     const { items, removed } = cartToItems(cart, productsById, isOut);
     if (removed.length) notify(`Se quitó del pedido: ${removed.join(', ')} (agotado).`, 'warn');
@@ -41,6 +41,10 @@ export function useSendOrder() {
       // con coordinación: lo que carga Coordinación va directo a cocina; lo demás espera que lo manden
       coordinated: cantina?.coordina === true && puesto === 'coordinacion',
     });
+    if (envio && lugar === 'retirar') {
+      order.envio = envio.dir.trim().slice(0, 120);
+      order.tel = envio.tel.trim().slice(0, 25);
+    }
     if (lugar !== 'caja') {
       sendOrder(session.cid, order);
       const where = order.kitchen ? (cantina?.coordina && !order.coordAt ? 'a Coordinación' : 'a cocina') : 'a la cuenta';

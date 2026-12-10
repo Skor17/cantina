@@ -162,6 +162,30 @@ export function unverifiedPayments(payments: Payment[], practice = false): Payme
   return payments.filter((p) => (p.practice === true) === practice && !p.voidedAt && (p.method === 'transferencia' || p.method === 'mp') && !p.verifiedAt);
 }
 
+/** Efectivo que cobró un mozo (fuera de la caja) y todavía no le rindió a la caja. */
+export function pendingCash(payments: Payment[], practice = false): Payment[] {
+  return payments.filter((p) => (p.practice === true) === practice && !p.voidedAt && p.aRendir === true && p.method === 'efectivo' && !p.rendidoAt);
+}
+
+export interface CashByPerson {
+  staffId: string;
+  name: string;
+  total: number;
+  payments: Payment[];
+}
+
+/** El efectivo pendiente de rendir, agrupado por quien lo cobró (el que más debe primero). */
+export function cashByPerson(pending: Payment[]): CashByPerson[] {
+  const map = new Map<string, CashByPerson>();
+  for (const p of [...pending].sort((a, b) => a.at - b.at)) {
+    const g = map.get(p.by) ?? { staffId: p.by, name: p.byName, total: 0, payments: [] };
+    g.total += p.amount;
+    g.payments.push(p);
+    map.set(p.by, g);
+  }
+  return [...map.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'es'));
+}
+
 /**
  * Control de Administración: lo vendido (artículos) tiene que coincidir con la caja.
  * Vendido = cobrado por ventas (sin cobros de deudas) + anotado a cuenta + lo que falta cobrar.

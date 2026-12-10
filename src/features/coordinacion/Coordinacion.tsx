@@ -4,17 +4,17 @@
 // cuentas pedidas (la plata la cobra Cantina / Caja).
 import { hhmm, minutesSince } from '../../domain/jornada';
 import { money } from '../../domain/money';
-import { STATUS_LABEL, canVoid, isLate, lugarLabel, orderStatus, waitsCoord } from '../../domain/orders';
+import { DELIVER_BUTTON, canVoid, deliverTarget, isLate, lugarLabel, orderStatus, statusText, waitsCoord } from '../../domain/orders';
 import type { Order } from '../../domain/types';
 import { markDelivered, sendToKitchen } from '../../data/actions';
 import { useCantina, useNow } from '../../data/store';
 import { notify } from '../../lib/notify';
 import { Btn, Empty, SectionTitle } from '../../ui/kit';
 import { pendingPickups } from '../caja/Venta';
-import { STATUS_CHIP, askVoid } from '../shared/OrderCard';
+import { EnvioLine, STATUS_CHIP, askVoid } from '../shared/OrderCard';
 
 export function Coordinacion() {
-  const { session, orders, olderPickups, tabs, cantina } = useCantina();
+  const { session, orders, olderPickups, tabs, cantina, staff } = useCantina();
   const t = useNow(30_000);
   const coordina = cantina?.coordina === true;
   const live = orders.filter((o) => !o.voidedAt);
@@ -104,11 +104,12 @@ export function Coordinacion() {
             <div key={o.id} className="border-b border-line p-3 last:border-0">
               <div className="flex items-center justify-between gap-2">
                 <b>{o.cliente ?? 'Sin nombre'}</b>
-                <span className={`rounded-full px-3 py-1 text-sm font-bold ${STATUS_CHIP[orderStatus(o)]}`}>{STATUS_LABEL[orderStatus(o)]}</span>
+                <span className={`rounded-full px-3 py-1 text-sm font-bold ${STATUS_CHIP[orderStatus(o)]}`}>{statusText(o, staff)}</span>
               </div>
               <div className="text-sm text-mut">
                 {o.code} · {o.items.map((i) => `${i.qty}× ${i.name}`).join(', ')} · {o.closedAt === null ? 'paga al retirar' : 'pagado'}
               </div>
+              <EnvioLine o={o} />
               {o.note && <div className="text-sm font-semibold">📝 {o.note}</div>}
             </div>
           ))}
@@ -130,7 +131,8 @@ function Counter({ n, label, tone }: { n: number; label: string; tone: string })
 }
 
 function Card({ order: o, now: t, deliver = false, children }: { order: Order; now: number; deliver?: boolean; children?: React.ReactNode }) {
-  const { session, me } = useCantina();
+  const { session, me, puesto, staff } = useCantina();
+  const to = deliverTarget(o.lugar, puesto);
   const late = isLate(o, t);
   const st = orderStatus(o);
   return (
@@ -144,8 +146,9 @@ function Card({ order: o, now: t, deliver = false, children }: { order: Order; n
         </span>
       </header>
       <div className="text-sm text-mut">
-        Tomó: {o.byName} · <span className={`rounded-full px-2 font-bold ${STATUS_CHIP[st]}`}>{STATUS_LABEL[st]}</span>
+        Tomó: {o.byName} · <span className={`rounded-full px-2 font-bold ${STATUS_CHIP[st]}`}>{statusText(o, staff)}</span>
       </div>
+      <EnvioLine o={o} />
       <ul className="my-1">
         {o.items.map((i, k) => (
           <li key={k}>
@@ -162,11 +165,12 @@ function Card({ order: o, now: t, deliver = false, children }: { order: Order; n
             variant="ok"
             className="flex-1"
             onClick={() => {
-              markDelivered(session.cid, o);
+              if (!me) return;
+              markDelivered(session.cid, o, me.id, to);
               notify(`✔ ${lugarLabel(o)} (${o.code}) entregado`, 'ok');
             }}
           >
-            Entregado
+            {DELIVER_BUTTON[to]}
           </Btn>
         )}
         {me && !deliver && canVoid(o, me.role) && (

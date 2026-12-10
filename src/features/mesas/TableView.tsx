@@ -2,6 +2,7 @@
 // pedido y cobrar y cerrar. Al cerrarla, la venta queda registrada en la jornada.
 import { useState } from 'react';
 import { hhmm, minutesSince } from '../../domain/jornada';
+import { normalizeWhatsapp } from '../../domain/pedidoLink';
 import { money } from '../../domain/money';
 import { canCharge } from '../../domain/orders';
 import { METHOD_LABEL, changeFor } from '../../domain/payments';
@@ -12,13 +13,15 @@ import { useCantina, useNow } from '../../data/store';
 import { notify } from '../../lib/notify';
 import { Btn, SectionTitle, Sheet } from '../../ui/kit';
 import { OrderCard, TicketView } from '../shared/OrderCard';
+import { CuentaSheet } from '../shared/Cuenta';
 import { PayPanel } from '../shared/PayPanel';
 import type { Dest } from './Composer';
 
 export function TableView({ tabKey, onClose, onAddOrder }: { tabKey: string; onClose: () => void; onAddOrder: (d: Dest) => void }) {
-  const { session, me, tabs, jornada, cantina } = useCantina();
+  const { session, me, tabs, jornada, cantina, puesto } = useCantina();
   const [paying, setPaying] = useState(false);
   const [showing, setShowing] = useState<Order | null>(null);
+  const [cuenta, setCuenta] = useState(false);
   const t = useNow(30_000);
   const tab = tabs.find((x) => x.key === tabKey);
 
@@ -41,7 +44,7 @@ export function TableView({ tabKey, onClose, onAddOrder }: { tabKey: string; onC
 
   function close(parts: PaymentPart[]) {
     if (!me || !tab) return;
-    closeTab(session.cid, { jornada, orderIds: tab.orders.map((o) => o.id), label: tab.label, lugar: tab.lugar, parts, by: me, practice: cantina?.practice === true });
+    closeTab(session.cid, { jornada, orderIds: tab.orders.map((o) => o.id), label: tab.label, lugar: tab.lugar, parts, by: me, practice: cantina?.practice === true, aRendir: puesto !== 'caja' });
     const cash = parts.find((p) => p.method === 'efectivo');
     const change = cash?.received ? changeFor(cash.amount, cash.received) : 0;
     const how = parts.map((p) => METHOD_LABEL[p.method].toLowerCase() + (p.deudor ? ` (${p.deudor})` : '')).join(' + ');
@@ -51,7 +54,7 @@ export function TableView({ tabKey, onClose, onAddOrder }: { tabKey: string; onC
   }
 
   return (
-    <Overlay title={tab.label} subtitle={`${tab.waiters.map((w) => w.name).join(', ')} · abierta hace ${minutesSince(tab.openedAt, t)} min`} onClose={onClose}>
+    <Overlay title={tab.label} subtitle={`${tab.envio ? `${tab.envio}${tab.tel ? ` · ${tab.tel}` : ''} · ` : ''}${tab.waiters.map((w) => w.name).join(', ')} · abierta hace ${minutesSince(tab.openedAt, t)} min`} onClose={onClose}>
       <SectionTitle>Pedidos</SectionTitle>
       <div className="grid gap-2">
         {tab.orders.map((o) => (
@@ -84,12 +87,15 @@ export function TableView({ tabKey, onClose, onAddOrder }: { tabKey: string; onC
 
       <div className="mt-4 grid gap-2">
         {tab.lugar === 'retirar' && (
-          <Btn big variant="ghost" onClick={() => avisarListo(tab.cliente, cantina?.name ?? 'la cantina')}>
-            📲 Avisar por WhatsApp que está listo
+          <Btn big variant="ghost" onClick={() => avisarListo(tab, cantina?.name ?? 'la cantina')}>
+            📲 Avisar por WhatsApp {tab.envio ? 'que salió el envío' : 'que está listo'}
           </Btn>
         )}
         <Btn big variant="ghost" onClick={() => onAddOrder(dest)}>
           ＋ Agregar pedido
+        </Btn>
+        <Btn variant="ghost" onClick={() => setCuenta(true)}>
+          🧾 Mostrar la cuenta
         </Btn>
         {tab.billAt && (
           <p className="rounded-2xl bg-yellow-100 p-3 text-center font-semibold">
@@ -121,14 +127,18 @@ export function TableView({ tabKey, onClose, onAddOrder }: { tabKey: string; onC
         <PayPanel amount={tab.remaining} confirmLabel={`Cobrar y cerrar ${tab.label}`} onConfirm={close} defaultDeudor={tab.cliente ?? ''} />
       </Sheet>
       {showing && <TicketView order={showing} onClose={() => setShowing(null)} />}
+      {cuenta && <CuentaSheet label={tab.label} orders={tab.orders} paid={tab.paid} onClose={() => setCuenta(false)} />}
     </Overlay>
   );
 }
 
 /** Abre WhatsApp con el mensaje armado; se elige el chat del cliente (no hace falta guardar su teléfono). */
-export function avisarListo(cliente: string | null, cantinaName: string): void {
-  const text = `¡Hola${cliente ? ` ${cliente}` : ''}! Tu pedido de ${cantinaName} ya está listo para retirar. ¡Te esperamos!`;
-  window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
+export function avisarListo(o: { cliente: string | null; envio?: string; tel?: string }, cantinaName: string): void {
+  const hola = `¡Hola${o.cliente ? ` ${o.cliente}` : ''}!`;
+  const text = o.envio ? `${hola} Tu pedido de ${cantinaName} ya salió para tu casa.` : `${hola} Tu pedido de ${cantinaName} ya está listo para retirar. ¡Te esperamos!`;
+  // con teléfono se abre directo el chat del cliente; si no, WhatsApp pide elegirlo
+  const to = o.tel ? normalizeWhatsapp(o.tel) : '';
+  window.open(`https://wa.me/${to}?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
 }
 
 export function Overlay({ title, subtitle, onClose, children }: { title: string; subtitle?: string; onClose: () => void; children: React.ReactNode }) {

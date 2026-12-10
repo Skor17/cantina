@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addToCart, buildOrder, toggleInCart, canCharge, canDeliver, canMarkReady, canStart, canVoid, cartToItems, changeQty, isLate, lugarLabel, nextSeq,
+  addToCart, buildOrder, toggleInCart, canCharge, canDeliver, canMarkReady, canStart, canVoid, cartToItems, changeQty, isLate, lugarLabel, nextSeq, deliverTarget, statusText, DELIVER_BUTTON,
   orderStatus, qtyByProduct, setLineNote, waitsCoord,
 } from './orders';
 import type { Lugar, Order, OrderItem, Product } from './types';
@@ -187,5 +187,33 @@ describe('tocar para marcar y desmarcar', () => {
     expect(toggleInCart(one, 'pizza')).toEqual([]);
     const withNote = setLineNote(changeQty(one, one[0]!.key, 2), one[0]!.key, 'sin aceitunas');
     expect(toggleInCart(withNote, 'pizza')).toEqual([]);
+  });
+});
+
+describe('entregado: a quién y quién', () => {
+  it('deliverTarget según lugar y puesto', () => {
+    expect(deliverTarget('mesa', 'mesas')).toBe('mesa');
+    expect(deliverTarget('mesa', 'coordinacion')).toBe('mozo');
+    expect(deliverTarget('mesa', 'cocina')).toBe('mozo');
+    expect(deliverTarget('mesa', 'caja')).toBe('mozo');
+    expect(deliverTarget('retirar', 'caja')).toBe('cliente');
+    expect(deliverTarget('retirar', 'mesas')).toBe('cliente');
+    expect(deliverTarget('caja', 'cocina')).toBe('cliente');
+  });
+
+  it('textos de botones y estado', () => {
+    expect(DELIVER_BUTTON).toEqual({ mesa: 'Entregado en la mesa', mozo: 'Se lo di al mozo', cliente: 'Entregado al cliente' });
+    const staff = [{ id: 'ana', name: 'Ana' }];
+    const base = { prepAt: 1, readyAt: 2, deliveredAt: 3 };
+    expect(statusText({ ...base, deliveredTo: 'mozo', deliveredBy: 'ana' }, staff)).toBe('Entregado al mozo · Ana');
+    expect(statusText({ ...base, deliveredTo: 'mesa' }, staff)).toBe('Entregado en la mesa');
+    expect(statusText({ ...base, deliveredTo: 'cliente', deliveredBy: 'nadie' }, staff)).toBe('Entregado al cliente');
+    expect(statusText(base, staff)).toBe('Entregado'); // datos viejos
+    expect(statusText({ readyAt: 2 }, staff)).toBe('Listo');
+  });
+
+  it('lugarLabel de un envío', () => {
+    expect(lugarLabel({ lugar: 'retirar', mesa: null, cliente: 'Juan', envio: 'San Martín 1' })).toBe('🛵 Envío · Juan');
+    expect(lugarLabel({ lugar: 'retirar', mesa: null, cliente: 'Juan' })).toBe('Para retirar · Juan');
   });
 });

@@ -1,7 +1,7 @@
 // Mesas abiertas ("cuentas"). No hay un documento "mesa": una mesa abierta es el conjunto de pedidos
 // de esa mesa que todavía no se cobraron. Así dos mozos sumando pedidos a la misma mesa sin señal
 // nunca generan una mesa duplicada, y al cerrarla se cobran todos juntos.
-import { orderStatus } from './orders';
+import { lugarLabel, orderStatus } from './orders';
 import { paidByOrder } from './payments';
 import type { Lugar, Order, Payment } from './types';
 import { norm } from './categories';
@@ -12,6 +12,9 @@ export interface Tab {
   lugar: Lugar;
   mesa: number | null;
   cliente: string | null;
+  /** Envío a domicilio (encargues): dirección y teléfono. */
+  envio?: string;
+  tel?: string;
   label: string;
   /** Pedidos abiertos de la mesa (sin anulados), del más viejo al más nuevo. */
   orders: Order[];
@@ -35,8 +38,9 @@ export function tabKeyOf(o: Pick<Order, 'id' | 'lugar' | 'mesa' | 'cliente'>): s
   return `caja:${o.id}`;
 }
 
-export function tabLabel(t: Pick<Tab, 'lugar' | 'mesa' | 'cliente'>): string {
+export function tabLabel(t: Pick<Tab, 'lugar' | 'mesa' | 'cliente'> & { envio?: string }): string {
   if (t.lugar === 'mesa') return `Mesa ${t.mesa}`;
+  if (t.lugar === 'retirar' && t.envio) return lugarLabel({ lugar: 'retirar', mesa: null, cliente: t.cliente, envio: t.envio });
   if (t.lugar === 'retirar') return `Para retirar · ${t.cliente ?? ''}`;
   return t.cliente ? `Caja · ${t.cliente}` : 'Venta en caja';
 }
@@ -56,6 +60,11 @@ export function openTabs(orders: Order[], payments: Payment[]): Tab[] {
       };
       t.label = tabLabel(t);
       tabs.set(key, t);
+    }
+    if (o.envio && !t.envio) {
+      t.envio = o.envio;
+      t.tel = o.tel;
+      t.label = tabLabel(t);
     }
     t.orders.push(o);
     t.total += o.total;

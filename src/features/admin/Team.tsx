@@ -11,8 +11,12 @@ import { Btn, Field, SectionTitle, Sheet, inputClass } from '../../ui/kit';
 import { letterFor } from '../onboarding/Onboarding';
 import { askConfirm } from '../../lib/ask';
 
+const EQUIPO_HELP = 'Toma pedidos en las mesas o cocina (elige el puesto al entrar). ';
+const equipoHelp = (cobraCaja: boolean) =>
+  EQUIPO_HELP + (cobraCaja ? 'No cobra: pide la cuenta y la cobra la caja.' : 'Cobra sus mesas y después le rinde el efectivo a la caja, que lo confirma en Hoy.');
+
 const ROLES: Array<{ id: Role; label: string; help: string }> = [
-  { id: 'equipo', label: '🍽️ Mozo/a · Cocina', help: 'Toma pedidos en las mesas o cocina (elige el puesto al entrar). No cobra: pide la cuenta y cobra la caja.' },
+  { id: 'equipo', label: '🍽️ Mozo/a · Cocina', help: equipoHelp(true) },
   { id: 'coordinacion', label: '📋 Coordinación', help: 'Recibe los pedidos de comida y los manda a preparar; ve lo que está listo, las cuentas pedidas y los encargues. También puede tomar pedidos.' },
   { id: 'caja', label: '💰 Cantina (caja)', help: 'Toda la plata: cobra las mesas, ventas directas, encargues, pileta, anotados (a cuenta), gastos, cierre del día, stock, reportes y la carta.' },
   { id: 'admin', label: '⭐ Administración', help: 'Todo, más el equipo y los ajustes. Entra con su cuenta de Google.' },
@@ -256,7 +260,7 @@ function StaffSheet({
             </button>
           ))}
         </div>
-        <p className="-mt-1 text-sm text-mut">{ROLES.find((r) => r.id === role)?.help}</p>
+        <p className="-mt-1 text-sm text-mut">{role === 'equipo' ? equipoHelp(cantina?.cobraCaja !== false) : ROLES.find((r) => r.id === role)?.help}</p>
         <Field label="Letra de sus pedidos (L → L-1, L-2…)">
           <input className={inputClass} value={letter} maxLength={3} onChange={(e) => setLetter(e.target.value.toUpperCase().replace(/[^A-Z]/g, ''))} />
         </Field>

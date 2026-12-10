@@ -183,7 +183,7 @@ test('jornada completa: mesas, cocina, venta en caja, para retirar, stock, corte
 
   // a la moza le avisa; lo entrega y le suma otro pedido a la mesa
   await expect(moza.getByText(/Mesa 5 · L-1 — LISTO/)).toBeVisible();
-  await moza.getByRole('button', { name: 'Entregado' }).click();
+  await moza.getByRole('button', { name: 'Entregado en la mesa' }).click();
   await moza.getByRole('button', { name: /^Mesa 5/ }).click();
   await moza.getByRole('button', { name: '＋ Agregar pedido' }).click();
   await expect(moza.getByRole('button', { name: /Hamburguesa simple/ })).toContainText('quedan 1'); // stock: había 3, van 2
@@ -261,7 +261,7 @@ test('jornada completa: mesas, cocina, venta en caja, para retirar, stock, corte
   await payJuan.getByRole('button', { name: 'Cobrar y cerrar Para retirar · Juan' }).click();
   await expect(admin.getByRole('status')).toContainText('Para retirar · Juan cerrada: $1.500 (a cuenta (Juan))');
   await expect(retirar).toContainText('pagado');
-  await retirar.getByRole('button', { name: 'Entregado' }).click();
+  await retirar.getByRole('button', { name: 'Entregado al cliente' }).click();
   await expect(admin.locator('section', { hasText: 'Para retirar (' })).toHaveCount(0);
 
   // ---------- Anotados: Juan debe $1.500; vuelve y paga en efectivo ----------
@@ -435,12 +435,12 @@ test('carta fácil de cambiar, menú para clientes, pedido por WhatsApp y modo p
   await admin.getByRole('button', { name: '📄 Pegar lista de precios' }).click();
   const lista = admin.getByRole('dialog', { name: 'Pegar lista de precios' });
   await lista.getByRole('textbox').fill(['Pizza común;$ 9.500;Pizzas', 'pepsi 1,5 l;5000;Gaseosas', 'Pizza fugazza;12500;Pizzas', 'Alfajor Jorgito;1200;Kiosco'].join(String.fromCharCode(10)));
-  await expect(lista).toContainText('2 precios cambian · 2 productos nuevos');
+  await expect(lista).toContainText('2 productos cambian · 2 productos nuevos');
   await expect(lista).toContainText('Pizza común$9.000 → $9.500');
   await expect(lista).toContainText('＋ Pizza fugazza (Pizzas)');
   await shot(admin, '11b-pegar-lista');
   await lista.getByRole('button', { name: 'Aplicar' }).click();
-  await expect(status).toContainText('2 precios cambiados, 2 productos agregados');
+  await expect(status).toContainText('2 productos cambiados, 2 productos agregados');
   await expect(admin.getByRole('button', { name: /^Precio de Pizza común:/ })).toHaveText('$9.500');
   await expect(admin.getByRole('button', { name: /^Precio de Pepsi 1,5 L:/ })).toHaveText('$5.000');
   await expect(admin.getByRole('button', { name: /^Precio de Pizza fugazza:/ })).toHaveText('$12.500');
@@ -577,6 +577,63 @@ test('carta fácil de cambiar, menú para clientes, pedido por WhatsApp y modo p
   await expect(main).toContainText('Mesas y pedidos sin cobrar (1)');
   await expect(main).not.toContainText('por verificar');
   await expect(main).not.toContainText('$1.900');
+});
+
+test('mozo cobra con la caja apagada y rinde el efectivo, envío a domicilio y mostrar la cuenta', async ({ browser }) => {
+  const admin = await createCantina(browser, 'rosa@gmail.com', 'Rosa Gómez', 'Cantina Rendición');
+  await pickPuesto(admin, 'Cantina (caja)');
+
+  // la caja deja que los mozos cobren (Ajustes) y suma a Lucía al equipo
+  await tab(admin, 'Más');
+  await admin.getByRole('button', { name: 'Ajustes', exact: true }).click();
+  await admin.getByLabel(/Toda la plata entra por la caja/).uncheck();
+  await admin.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await expect(admin.getByRole('status')).toContainText('Ajustes guardados');
+  await admin.getByRole('button', { name: 'Equipo', exact: true }).click();
+  const linkLucia = await addPerson(admin, 'Lucía', '1111');
+
+  // (c) la moza abre una mesa y muestra la cuenta: total y QR
+  const moza = await newDevice(browser);
+  await joinWithPin(moza, linkLucia, 'Lucía', '1111');
+  await pickPuesto(moza, 'Mozo/a');
+  await moza.getByRole('button', { name: '＋ Nueva mesa' }).click();
+  await moza.getByLabel('Número de mesa').fill('3');
+  await moza.getByRole('button', { name: /Elegir productos/ }).click();
+  await order(moza, ['Pepsi lata'], 'Agregar a la cuenta');
+  await moza.getByRole('button', { name: /^Mesa 3/ }).click();
+  await moza.getByRole('button', { name: '🧾 Mostrar la cuenta' }).click();
+  const cuenta = moza.getByRole('dialog', { name: /Cuenta · Mesa 3/ });
+  await expect(cuenta).toContainText('$1.700');
+  await expect(cuenta.getByRole('img', { name: /QR/ })).toBeVisible();
+  await cuenta.getByRole('button', { name: 'Cerrar' }).click();
+
+  // (a) con la caja apagada la moza cobra en efectivo; la caja lo ve y confirma que lo recibió
+  await moza.getByRole('button', { name: /Cobrar \$1\.700 y cerrar/ }).click();
+  await moza.getByRole('dialog', { name: 'Cobrar Mesa 3' }).getByRole('button', { name: 'Cobrar y cerrar Mesa 3' }).click();
+  await expect(moza.getByRole('status')).toContainText('Mesa 3 cerrada: $1.700 (efectivo)');
+  await tab(admin, 'Hoy');
+  await expect(admin.locator('main')).toContainText('Efectivo que tienen los mozos');
+  await admin.getByRole('button', { name: 'Recibí $1.700 ✓' }).click();
+  await admin.getByRole('alertdialog').getByRole('button', { name: 'Sí, lo recibí' }).click();
+  await expect(admin.getByRole('button', { name: /^Recibí/ })).toHaveCount(0);
+  await expect(admin.locator('main')).not.toContainText('Efectivo que tienen los mozos');
+
+  // (b) encargue con envío a domicilio: pide dirección y teléfono y se ve en la lista
+  await tab(admin, 'Vender');
+  await admin.getByRole('button', { name: /Pepsi lata \$/ }).first().click();
+  await admin.getByRole('button', { name: /Seguir ›/ }).click();
+  const venta = admin.getByRole('dialog', { name: 'Venta' });
+  await venta.getByRole('tab', { name: '📦 Encargue / retirar' }).click();
+  await venta.getByLabel('Nombre del cliente').fill('Marta');
+  await venta.getByRole('tab', { name: '🛵 Envío a domicilio' }).click();
+  await expect(venta.getByRole('button', { name: /Guardar pedido para retirar/ })).toBeDisabled(); // falta dirección y teléfono
+  await venta.getByLabel('Dirección del envío').fill('San Martín 456');
+  await venta.getByLabel('Teléfono del cliente').fill('343 501 8450');
+  await venta.getByRole('button', { name: /Guardar pedido para retirar/ }).click();
+  const lista = admin.locator('section', { hasText: 'Encargues y para retirar (' });
+  await expect(lista).toContainText('Marta');
+  await expect(lista).toContainText('San Martín 456');
+  await expect(lista).toContainText('343 501 8450');
 });
 
 test('una cuenta de Google no habilitada no puede crear una cantina', async ({ browser }) => {
