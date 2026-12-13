@@ -32,7 +32,7 @@ const BY_ROLE: Record<Role, Puesto[]> = {
 };
 
 /**
- * Puestos que puede elegir cada permiso: la caja solo Cantina / Caja y Administración; coordinación, además,
+ * Puestos que puede elegir cada permiso: la caja solo Caja y Administración; coordinación, además,
  * quien tiene ese permiso. Si la cocina no usa la app, no se ofrece el puesto de cocina.
  */
 export const puestosFor = (role: Role, kitchenScreen = true): Puesto[] => BY_ROLE[role].filter((p) => kitchenScreen || p !== 'cocina');

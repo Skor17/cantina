@@ -11,14 +11,14 @@ import { Btn, Field, SectionTitle, Sheet, inputClass } from '../../ui/kit';
 import { letterFor } from '../onboarding/Onboarding';
 import { askConfirm } from '../../lib/ask';
 
-const EQUIPO_HELP = 'Toma pedidos en las mesas o cocina (elige el puesto al entrar). ';
+const EQUIPO_HELP = 'Toma pedidos en las mesas, o está en la cocina y la cantina (elige el puesto al entrar). ';
 const equipoHelp = (cobraCaja: boolean) =>
   EQUIPO_HELP + (cobraCaja ? 'No cobra: pide la cuenta y la cobra la caja.' : 'Cobra sus mesas y después le rinde el efectivo a la caja, que lo confirma en Hoy.');
 
 const ROLES: Array<{ id: Role; label: string; help: string }> = [
-  { id: 'equipo', label: '🍽️ Mozo/a · Cocina', help: equipoHelp(true) },
+  { id: 'equipo', label: '🍽️ Mozo/a · Cocina / Cantina', help: equipoHelp(true) },
   { id: 'coordinacion', label: '📋 Coordinación', help: 'Recibe los pedidos de comida y los manda a preparar; ve lo que está listo, las cuentas pedidas y los encargues. También puede tomar pedidos.' },
-  { id: 'caja', label: '💰 Cantina (caja)', help: 'Toda la plata: cobra las mesas, ventas directas, encargues, pileta, anotados (a cuenta), gastos, cierre del día, stock, reportes y la carta.' },
+  { id: 'caja', label: '💰 Caja', help: 'Una sola persona: la responsable de la plata. Confirma lo que entra (transferencias y el efectivo que rinden los mozos), ve las estadísticas y cierra la caja.' },
   { id: 'admin', label: '⭐ Administración', help: 'Todo, más el equipo y los ajustes. Entra con su cuenta de Google.' },
 ];
 /** PIN con el que arranca cada persona nueva (lo pidieron así; igual hace falta el link personal para entrar). */
@@ -195,15 +195,17 @@ function StaffSheet({
   // nadie se saca a sí misma el rol de organizadora ni se desactiva (quedaría afuera)
   const isSelf = !!person && person.id === me?.id;
 
-  function save(active = person?.active ?? true) {
+  async function save(active = person?.active ?? true) {
     const l = letter || letterFor(name);
     if (!name.trim()) return notify('Escribí el nombre.', 'warn');
     if (!/^[A-Z]{1,3}$/.test(l)) return notify('La letra tiene que ser de 1 a 3 letras (A-Z).', 'warn');
     if (staff.some((s) => s.id !== person?.id && s.active && s.letter === l)) return notify(`La letra ${l} ya la usa otra persona: elegí otra (ej: ${l}${l}).`, 'warn');
     if (role !== 'admin' && !/^\d{4}$/.test(pin)) return notify('El PIN tiene que tener 4 números.', 'warn');
     if (role === 'admin' && !/^\S+@\S+\.\S+$/.test(email.trim())) return notify('Para una organizadora hace falta su email de Google.', 'warn');
+    const otraCaja = role === 'caja' ? staff.find((s) => s.id !== person?.id && s.active && s.role === 'caja') : undefined;
     const data = { name: name.trim().slice(0, 40), role, letter: l, active };
     const newSecret = role === 'admin' ? { email: email.trim().toLowerCase() } : { pin };
+    if (active && otraCaja && !(await askConfirm(`Ya hay alguien en Caja (${otraCaja.name}). La caja tiene que ser una sola persona, la responsable de la plata. ¿Agregar igual?`, { ok: 'Agregar igual' }))) return;
     const id = saveStaff(session.cid, person?.id ?? null, data, newSecret);
     notify(person ? '✔ Guardado' : `✔ ${data.name} ya está en el equipo. Ahora mandale su link.`, 'ok');
     onSaved({ id, ...data }, newSecret);

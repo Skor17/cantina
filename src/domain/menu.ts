@@ -29,6 +29,33 @@ export function menuAsText(products: Product[]): string {
     .join('\n');
 }
 
+/**
+ * Filas de una planilla (Excel) a las mismas líneas que acepta "Pegar lista" (Nombre;Precio;Categoría;lugar;Descripción).
+ * La fila de títulos no tiene precio numérico, así que después la descarta parseProductLines. Los precios con
+ * decimales se redondean; las filas vacías se ignoran.
+ */
+export function rowsToText(rows: ReadonlyArray<ReadonlyArray<unknown>>): string {
+  const cell = (v: unknown): string => (typeof v === 'number' && Number.isFinite(v) ? String(Math.round(v)) : v == null ? '' : field(String(v)));
+  return rows
+    .map((r) => {
+      const cells = r.slice(0, 5).map(cell);
+      while (cells.length && !cells[cells.length - 1]) cells.pop();
+      return cells.join(';');
+    })
+    .filter((l) => l.replace(/;/g, '').trim())
+    .join('\n');
+}
+
+/** Un .csv o .txt: si no usa ; ni tabulaciones pero sí comas, las comas separan las columnas. */
+export function delimitedToText(text: string): string {
+  const clean = text.replace(/^\uFEFF/, '');
+  if (/[;\t]/.test(clean) || !clean.includes(',')) return clean;
+  return clean
+    .split(/\r?\n/)
+    .map((line) => line.replace(/"([^"]*)"|,/g, (_m, q: string | undefined) => (q !== undefined ? q : ';')))
+    .join('\n');
+}
+
 /** Un renglón leído, con qué columnas opcionales vinieron realmente escritas. */
 export interface ParsedLine {
   product: Omit<Product, 'id'>;

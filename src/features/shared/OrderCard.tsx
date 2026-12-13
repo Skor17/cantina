@@ -1,8 +1,11 @@
 // Un pedido (comanda) dentro de una mesa: estado, ítems y acciones (entregar, anular, mostrar).
 import { hhmm, minutesSince } from '../../domain/jornada';
 import { DELIVER_BUTTON, canDeliver, canVoid, deliverTarget, isLate, lugarLabel, orderStatus, statusText } from '../../domain/orders';
+import { money } from '../../domain/money';
+import { METHOD_LABEL } from '../../domain/payments';
 import type { Order, OrderStatus } from '../../domain/types';
-import { markDelivered, voidOrder } from '../../data/actions';
+import { fetchActivePaymentsOfOrder, fetchOthersOwed, markDelivered, voidOrder, voidOrderAndPayments } from '../../data/actions';
+import { notify } from '../../lib/notify';
 import { useCantina } from '../../data/store';
 import { now } from '../../lib/clock';
 import { Btn } from '../../ui/kit';
@@ -17,8 +20,41 @@ export const STATUS_CHIP: Record<OrderStatus, string> = {
 };
 
 export async function askVoid(cid: string, o: Order, staffId: string): Promise<void> {
-  const reason = await askText(`¿Anular el pedido ${o.code}? Escribí el motivo:`, '', { ok: 'Anular pedido', placeholder: 'ej: se cargó mal' });
-  if (reason !== null) voidOrder(cid, o, staffId, reason.trim() || 'sin motivo');
+  const ask = (text: string) => askText(text, '', { ok: 'Anular pedido', placeholder: 'ej: se cargó mal' });
+  // pedido abierto: solo se anula el pedido
+  if (o.closedAt === null) {
+    const reason = await ask(`¿Anular el pedido ${o.code}? Escribí el motivo:`);
+    if (reason !== null) voidOrder(cid, o, staffId, reason.trim() || 'sin motivo');
+    return;
+  }
+  // pedido ya cobrado: se anula también el cobro, para que lo vendido siga coincidiendo con la plata
+  let found: Awaited<ReturnType<typeof fetchActivePaymentsOfOrder>>;
+  try {
+    found = await fetchActivePaymentsOfOrder(cid, o.id);
+  } catch (e) {
+    console.error(e);
+    notify('No se pudo revisar el cobro de este pedido. Probá de nuevo con señal.', 'warn');
+    return;
+  }
+  if (found.conPagos) {
+    notify('Esta cuenta ya tiene pagos. Primero anulá esos pagos (dicen "Deuda · …").', 'warn');
+    return;
+  }
+  const { payments } = found;
+  if (payments.length === 0) {
+    const reason = await ask(`¿Anular el pedido ${o.code}? Escribí el motivo:`);
+    if (reason !== null) voidOrder(cid, o, staffId, reason.trim() || 'sin motivo');
+    return;
+  }
+  const how = payments.map((p) => (p.method === 'cuenta' ? `${money(p.amount)} anotados a cuenta de ${p.deudor ?? 'un cliente'}` : `${money(p.amount)} en ${METHOD_LABEL[p.method].toLowerCase()}`)).join(' + ');
+  const hayPlata = payments.some((p) => p.method !== 'cuenta');
+  let text = `¿Anular el pedido ${o.code}? Ya está cobrado (${how}): se anula también el cobro${hayPlata ? ', así que devolvele la plata al cliente' : ''}.`;
+  const sum = payments.reduce((s, p) => s + p.amount, 0);
+  const others = payments.some((p) => p.orderIds.some((id) => id !== o.id)) ? await fetchOthersOwed(cid, o.id, payments).catch(() => 0) : 0;
+  const vuelven = Math.min(others, Math.max(0, sum - o.total));
+  if (vuelven > 0) text += ` Los otros pedidos de ${payments[0]!.label} vuelven a quedar para cobrar (${money(vuelven)}).`;
+  const reason = await ask(`${text} Escribí el motivo:`);
+  if (reason !== null) voidOrderAndPayments(cid, o, staffId, reason.trim() || 'sin motivo', payments.map((p) => p.id));
 }
 
 /** Dirección y teléfono de un envío a domicilio (no muestra nada si no es envío). */

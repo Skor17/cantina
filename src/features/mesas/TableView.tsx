@@ -44,7 +44,7 @@ export function TableView({ tabKey, onClose, onAddOrder }: { tabKey: string; onC
 
   function close(parts: PaymentPart[]) {
     if (!me || !tab) return;
-    closeTab(session.cid, { jornada, orderIds: tab.orders.map((o) => o.id), label: tab.label, lugar: tab.lugar, parts, by: me, practice: cantina?.practice === true, aRendir: puesto !== 'caja' });
+    closeTab(session.cid, { jornada, orderIds: tab.orders.map((o) => o.id), label: tab.label, lugar: tab.lugar, parts, by: me, practice: cantina?.practice === true, aRendir: puesto !== 'caja', alreadyClosed: tab.orders.filter((o) => o.closedAt !== null).map((o) => o.id) });
     const cash = parts.find((p) => p.method === 'efectivo');
     const change = cash?.received ? changeFor(cash.amount, cash.received) : 0;
     const how = parts.map((p) => METHOD_LABEL[p.method].toLowerCase() + (p.deudor ? ` (${p.deudor})` : '')).join(' + ');
@@ -100,7 +100,7 @@ export function TableView({ tabKey, onClose, onAddOrder }: { tabKey: string; onC
         {tab.billAt && (
           <p className="rounded-2xl bg-yellow-100 p-3 text-center font-semibold">
             🧾 Cuenta pedida a las {hhmm(tab.billAt)}
-            {charges ? '' : ' · la cobra Cantina / Caja'}
+            {charges ? '' : ' · la cobra la Caja'}
           </p>
         )}
         {charges ? (
@@ -113,7 +113,7 @@ export function TableView({ tabKey, onClose, onAddOrder }: { tabKey: string; onC
               big
               onClick={() => {
                 requestBill(session.cid, tab.orders);
-                notify(`🧾 Cuenta de ${tab.label} pedida: ${money(tab.remaining)}. La cobra Cantina / Caja.`, 'ok');
+                notify(`🧾 Cuenta de ${tab.label} pedida: ${money(tab.remaining)}. La cobra la Caja.`, 'ok');
               }}
             >
               🧾 Pedir la cuenta ({money(tab.remaining)})

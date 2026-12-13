@@ -404,6 +404,30 @@ describe('toda la plata por la caja (modo por defecto)', () => {
     await assertSucceeds(caro().doc(P('orders/o1')).update({ closedAt: T + 7, closedBy: 'caro' }));
   });
 
+  it('mesa que vuelve a cobrarse tras anular un cobro: cobro nuevo sin reescribir closedAt; y anular pedido + cobro juntos', async () => {
+    await cajaManda();
+    const db = caro();
+    const first = db.batch();
+    first.set(db.doc(P('payments/m2')), newPayment(byCaro));
+    first.update(db.doc(P('orders/o1')), { closedAt: T + 7, closedBy: 'caro' });
+    await assertSucceeds(first.commit());
+    await assertSucceeds(db.doc(P('payments/m2')).update({ voidedAt: T + 8, voidedBy: 'caro' })); // se cobró con el medio equivocado
+    // volver a cobrar: solo se crea el cobro (el pedido ya estaba cerrado)
+    const again = db.batch();
+    again.set(db.doc(P('payments/m3')), without(newPayment({ ...byCaro, method: 'transferencia', at: T + 9 }), 'received'));
+    await assertSucceeds(again.commit());
+    // reescribir closedAt no se puede
+    const rewrite = db.batch();
+    rewrite.set(db.doc(P('payments/m4')), newPayment({ ...byCaro, at: T + 10 }));
+    rewrite.update(db.doc(P('orders/o1')), { closedAt: T + 10, closedBy: 'caro' });
+    await assertFails(rewrite.commit());
+    // anular un pedido ya cobrado junto con su cobro (sin tocar closedAt)
+    const both = db.batch();
+    both.update(db.doc(P('orders/o1')), { voidedAt: T + 11, voidReason: 'error', voidedBy: 'caro', done: true });
+    both.update(db.doc(P('payments/m3')), { voidedAt: T + 11, voidedBy: 'caro' });
+    await assertSucceeds(both.commit());
+  });
+
   it('el mozo pide la cuenta (una vez por pedido, con la mesa abierta)', async () => {
     await cajaManda();
     await assertSucceeds(lucia().doc(P('orders/o1')).update({ billAt: T + 1 }));
@@ -502,6 +526,7 @@ describe('caja: stock, faltantes y resumen del día', () => {
     await assertSucceeds(owner().doc(P('resumenes/2026-12-05')).get());
     await assertFails(caro().doc(P('resumenes/2026-12-06')).set(resumen)); // la fecha tiene que coincidir
     await assertFails(caro().doc(P('resumenes/2026-12-05')).set({ ...resumen, otraCosa: 'x' }));
+    await assertSucceeds(caro().doc(P('resumenes/2026-12-05')).set({ ...resumen, cobrosDeuda: 0, otrosDias: 4200 }));
   });
 });
 

@@ -217,7 +217,7 @@ service cloud.firestore {
           && incoming().jornada == jornada
           && incoming().keys().hasAll(['jornada', 'vendido', 'cobrado', 'pedidos', 'porProducto', 'porPersona', 'updatedAt'])
           && incoming().keys().hasOnly(['jornada', 'pedidos', 'anulados', 'cuentas', 'vendido', 'cobrado', 'porCobrar',
-               'ticketPromedio', 'gastos', 'gastosCaja', 'ganancia', 'porMedio', 'porLugar', 'porHora', 'porPersona', 'cobrosDeuda', 'extras',
+               'ticketPromedio', 'gastos', 'gastosCaja', 'ganancia', 'porMedio', 'porLugar', 'porHora', 'porPersona', 'cobrosDeuda', 'otrosDias', 'extras',
                'porProducto', 'porMesa', 'cierre', 'updatedAt'])
           && isNum(incoming().vendido) && isNum(incoming().cobrado) && isTime(incoming().updatedAt)
           && incoming().porProducto is list && incoming().porProducto.size() <= 500

@@ -2,7 +2,7 @@
 // de esa mesa que todavía no se cobraron. Así dos mozos sumando pedidos a la misma mesa sin señal
 // nunca generan una mesa duplicada, y al cerrarla se cobran todos juntos.
 import { lugarLabel, orderStatus } from './orders';
-import { paidByOrder } from './payments';
+import { paidByOrder, remainingFor } from './payments';
 import type { Lugar, Order, Payment } from './types';
 import { norm } from './categories';
 
@@ -49,8 +49,12 @@ export function tabLabel(t: Pick<Tab, 'lugar' | 'mesa' | 'cliente'> & { envio?: 
 export function openTabs(orders: Order[], payments: Payment[]): Tab[] {
   const paid = paidByOrder(orders, payments);
   const tabs = new Map<string, Tab>();
+  // pedidos ya cerrados cuyo cobro se anuló (ej. se cobró con el medio equivocado): vuelven a cobrarse
+  const withVoidedPayment = new Set<string>();
+  for (const p of payments) if (p.voidedAt && !p.deuda) for (const id of p.orderIds) withVoidedPayment.add(id);
   for (const o of orders) {
-    if (o.closedAt !== null || o.voidedAt) continue;
+    if (o.voidedAt) continue;
+    if (o.closedAt !== null && !(withVoidedPayment.has(o.id) && remainingFor(o, paid) > 0)) continue;
     const key = tabKeyOf(o);
     let t = tabs.get(key);
     if (!t) {

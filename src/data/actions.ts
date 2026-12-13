@@ -160,7 +160,7 @@ export async function createCantina(input: { name: string; ownerName: string; le
     await confirmed(
       setDoc(cantinaRef, {
         name: input.name, ownerUid: user.uid, goal: 0, alias: '', kitchenScreen: true, whatsapp: '', practice: false,
-        cobraCaja: true, coordina: false, createdAt: now(),
+        cobraCaja: false, coordina: false, createdAt: now(),
       }),
     );
     const staffRef = doc(col(cid, 'staff'));
@@ -261,6 +261,43 @@ export function voidOrder(cid: string, o: Order, staffId: string, reason: string
   background(updateDoc(ref(cid, 'orders', o.id), data), `anular el pedido ${o.code}`);
 }
 
+/**
+ * Cobros vigentes (no anulados, que no son de deudas) que cubren un pedido, de cualquier día. Además avisa si
+ * alguno es un "a cuenta" que ya tiene pagos de la deuda (en ese caso no se puede anular sin anular esos pagos).
+ */
+export async function fetchActivePaymentsOfOrder(cid: string, orderId: string): Promise<{ payments: Payment[]; conPagos: boolean }> {
+  const snap = await getDocs(query(col(cid, 'payments'), where('orderIds', 'array-contains', orderId)));
+  const payments = snap.docs.map((d) => toPayment(d.id, d.data())).filter((x): x is Payment => x !== null && !x.voidedAt && !x.deuda);
+  let conPagos = false;
+  for (const p of payments) {
+    if (p.method !== 'cuenta') continue;
+    const cobros = await getDocs(query(col(cid, 'payments'), where('deuda', '==', p.id)));
+    if (cobros.docs.some((d) => !d.data().voidedAt)) conPagos = true;
+  }
+  return { payments, conPagos };
+}
+
+/** Cuánto vuelve a quedar para cobrar de los otros pedidos de un cobro que se anula (pedidos no anulados). */
+export async function fetchOthersOwed(cid: string, orderId: string, payments: Payment[]): Promise<number> {
+  const ids = [...new Set(payments.flatMap((p) => p.orderIds))].filter((id) => id !== orderId);
+  let totals = 0;
+  for (const id of ids) {
+    const s = await getDoc(ref(cid, 'orders', id));
+    const o = s.exists() ? toOrder(s.id, s.data()) : null;
+    if (o && !o.voidedAt) totals += o.total;
+  }
+  return totals;
+}
+
+/** Anula un pedido ya cobrado junto con sus cobros (todo o nada). Los otros pedidos de esos cobros vuelven a quedar para cobrar. */
+export function voidOrderAndPayments(cid: string, o: Order, staffId: string, reason: string, paymentIds: string[]): void {
+  const t = now();
+  const batch = writeBatch(db);
+  batch.update(ref(cid, 'orders', o.id), { voidedAt: t, voidReason: reason.slice(0, 120), voidedBy: staffId, done: true });
+  for (const id of paymentIds) batch.update(ref(cid, 'payments', id), { voidedAt: t, voidedBy: staffId });
+  background(batch.commit(), `anular el pedido ${o.code} y su cobro`);
+}
+
 export interface PaymentPart {
   amount: number;
   method: PayMethod;
@@ -300,7 +337,7 @@ export function debtQueries(cid: string): [Query, Query] {
  * Cobrar y cerrar una mesa: los cobros y el cierre de todos sus pedidos van juntos (todo o nada).
  * Si mientras tanto alguien cerró la misma mesa desde otro celular, no se cobra dos veces: falla entero.
  */
-export function closeTab(cid: string, input: { jornada: string; orderIds: string[]; label: string; lugar: Lugar; parts: PaymentPart[]; by: Who; practice?: boolean; aRendir?: boolean }): void {
+export function closeTab(cid: string, input: { jornada: string; orderIds: string[]; label: string; lugar: Lugar; parts: PaymentPart[]; by: Who; practice?: boolean; aRendir?: boolean; alreadyClosed?: string[] }): void {
   const batch = writeBatch(db);
   const at = now();
   for (const part of input.parts) {
@@ -309,7 +346,9 @@ export function closeTab(cid: string, input: { jornada: string; orderIds: string
     if (input.aRendir && part.method === 'efectivo') p.aRendir = true;
     batch.set(doc(col(cid, 'payments')), p);
   }
-  for (const id of input.orderIds) batch.update(ref(cid, 'orders', id), { closedAt: at, closedBy: input.by.id });
+  // los pedidos que ya estaban cerrados (mesa que volvió a cobrarse tras anular un cobro) no se tocan:
+  // closedAt se escribe una sola vez
+  for (const id of input.orderIds) if (!input.alreadyClosed?.includes(id)) batch.update(ref(cid, 'orders', id), { closedAt: at, closedBy: input.by.id });
   background(batch.commit(), `cerrar ${input.label}`);
 }
 

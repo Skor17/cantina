@@ -14,10 +14,10 @@ reportes. Se usa desde el celular, varias personas a la vez, y **sigue funcionan
 
 | Puesto | Qué hace |
 |---|---|
-| 🍽️ **Mozo/a** | Abre mesas, les suma pedidos, los manda a cocina (o a coordinación), los entrega y **pide la cuenta**: no cobra (toda la plata entra por la caja; se puede cambiar en Ajustes). En **Mis mesas** ve lo que cargó y qué ya se cobró. |
+| 🍽️ **Mozo/a** | Abre mesas, les suma pedidos, los manda a cocina (o a coordinación), los entrega y **cobra sus mesas**, y le rinde el efectivo a la Caja (con "Solo la caja cobra" en Ajustes, en cambio **pide la cuenta** y cobra la Caja). En **Mis mesas** ve lo que cargó y qué ya se cobró. |
 | 📋 **Coordinación** | Recibe los pedidos de comida y los manda a cocina, ve lo listo para entregar, las cuentas pedidas y los encargues. Opcional (Ajustes). |
-| 🍳 **Cocina** | Ve solo lo que hay que cocinar (Nuevos → En preparación → Listos), suena con cada pedido, marca agotados y avisa faltantes. Es opcional: si la cocina no tiene celular, los pedidos van directo a la cuenta. |
-| 💰 **Cantina (caja)** | Toda la plata: cobra las mesas (efectivo, transferencia o **a cuenta**), venta directa, **encargues** para retirar (también de otros días), **ingresos extra** (pileta, entradas…), **Anotados** (quién debe, llamar, WhatsApp, cobrar), gastos, transferencias por verificar, **control** vendido = plata, cierre de caja, stock, reportes y la carta. |
+| 🍳 **Cocina / Cantina** | Ve solo lo que hay que cocinar (Nuevos → En preparación → Listos), suena con cada pedido, marca agotados y avisa faltantes. Es opcional: si la cocina no tiene celular, los pedidos van directo a la cuenta. |
+| 💰 **Caja** (una sola persona) | La plata: confirma el efectivo que rinden los mozos (**Recibí**) y las transferencias, cobra las mesas si hace falta (efectivo, transferencia o **a cuenta**), venta directa, **encargues** para retirar (también de otros días), **ingresos extra** (pileta, entradas…), **Anotados** (quién debe, llamar, WhatsApp, cobrar), gastos, transferencias por verificar, **control** vendido = plata, cierre de caja, stock, reportes y la carta. |
 
 Además:
 

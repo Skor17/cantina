@@ -83,17 +83,18 @@ Solo las cuentas de Google de una lista pueden **crear** una cantina (para que n
    Google de la Parte D.
 2. Nombre de la cantina: `Cantina Poli`. Tu nombre. Dejá marcado **Empezar con la carta de ejemplo** →
    **Crear cantina**.
-3. Elegí **Cantina (caja)**.
+3. Elegí **Caja**.
 4. **Más › Carta**: revisá los precios. Arriba avisa los productos **sin precio** (tostado, choclo, ensalada
    de 500 ml…): tocá "sin precio" y poné el precio. Los que todavía no se venden, dejalos así (no se pueden
    pedir).
-   - Si la cantina **ya existía** de antes: tocá **📋 Cargar la carta Grupo Uno 2026/27** → **Cargar** (agrega
-     lo que falta y actualiza precios; no borra nada).
-   - Para cambiar muchos precios de una vez: **📄 Pegar lista de precios** (ver GUIA.md, "Cambiar la carta").
+   - Si la carta está vacía, aparece **📋 Cargar la carta Grupo Uno 2026/27** (solo la primera vez).
+   - Para cambiar la carta: **📥 Bajar la carta en Excel**, editarla y **📂 Subir la carta** (o **📄 Pegar lista de
+     precios**; ver GUIA.md, "Cambiar la carta").
 5. **Más › Ajustes**:
    - **Alias** de la cuenta para transferencias.
    - **WhatsApp donde reciben pedidos** (tocá "Probar": tiene que abrir el chat correcto).
-   - **Toda la plata entra por la caja**: dejala marcada.
+   - **Solo la caja cobra**: dejala sin marcar (los mozos cobran sus mesas y le rinden el efectivo a la Caja) o
+     marcala si querés que cobre solo la Caja.
    - **Hay una persona coordinando la cocina**: marcala solo si alguien va a estar en Coordinación.
    - **Guardar**.
 6. **Más › Ajustes › Menú para clientes**: imprimí el **QR** para las mesas (o mandá el link).
@@ -101,7 +102,7 @@ Solo las cuentas de Google de una lista pueden **crear** una cantina (para que n
 ## Parte F — Cargar al equipo y mandarles el link (administración)
 
 1. **Más › Equipo** → botón redondo **+** (abajo a la derecha).
-2. Nombre, rol (**Mozo/a · Cocina**, **Coordinación**, **Cantina (caja)** o **Administración**) y PIN (arranca
+2. Nombre, rol (**Mozo/a · Cocina / Cantina**, **Coordinación**, **Caja** (una sola persona) o **Administración**) y PIN (arranca
    en **1234**). **Guardar**.
 3. Aparece **su link**: **📲 WhatsApp** y mandáselo **por privado** a esa persona (cada link es de una sola
    persona). Repetí para cada uno.
@@ -110,13 +111,15 @@ Solo las cuentas de Google de una lista pueden **crear** una cantina (para que n
 ## Parte G — Probar antes de abrir (15 minutos, con 2 o 3 celulares)
 
 1. **Más › Ajustes › 🧪 Prender el modo práctica**. Lo que se cargue en práctica **no cuenta** para nada.
-2. Un celular como **Mozo/a**: nueva mesa, una pizza y una gaseosa, **Enviar**, después **🧾 Pedir la cuenta**.
-3. Otro como **Cocina**: aparece la pizza → **Listo ✔** (al mozo le suena).
-4. La **Caja**: la mesa aparece en naranja → **Cobrar y cerrar** → probá **A cuenta** (nombre y teléfono) y
-   después cobrala en **📒 Anotados**.
-5. **Vender › 🏊 Ingreso extra**: probá cargar una entrada a la pileta.
-6. **Hoy**: el **Control** tiene que decir ✔. Probá **Cerrar la caja del día**.
-7. **Apagá el modo práctica** (Más › Ajustes) antes de abrir de verdad.
+2. Un celular como **Mozo/a**: nueva mesa, una pizza y una gaseosa, **Enviar**.
+3. Otro como **Cocina / Cantina**: aparece la pizza → **Listo ✔** (al mozo le suena) → el mozo toca
+   **Entregado en la mesa**.
+4. El mozo: **💵 Cobrar y cerrar** en efectivo. En la **Caja**, en **Hoy**, aparece en "Efectivo que tienen los
+   mozos": cuando el mozo da la plata, **Recibí ✓**.
+5. Otra mesa: cobrala **A cuenta** (nombre y teléfono) y después cobrá esa deuda en **📒 Anotados**.
+6. **Vender › 🏊 Ingreso extra**: probá cargar una entrada a la pileta.
+7. **Hoy**: el **Control** tiene que decir ✔. Probá **Cerrar la caja del día**.
+8. **Apagá el modo práctica** (Más › Ajustes) antes de abrir de verdad.
 
 ## Parte H — Entregar
 

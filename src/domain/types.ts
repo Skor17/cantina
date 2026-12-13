@@ -4,7 +4,7 @@
  * Permiso de cada persona (lo define Administración):
  * - equipo: mozo/a o cocina.
  * - coordinacion: recibe todos los pedidos, los manda a cocina y controla que se entreguen (no maneja plata).
- * - caja (Cantina / Caja): maneja la plata: cobra, anota deudas, ingresos extra (pileta), cierre del día,
+ * - caja (Caja, una sola persona): maneja la plata: cobra, anota deudas, ingresos extra (pileta), cierre del día,
  *   stock y la carta.
  * - admin (Administración): todo, más el equipo y los ajustes.
  */

@@ -188,6 +188,7 @@ export function toResumen(id: string, d: DocumentData): Resumen | null {
     vendido: num(d.vendido),
     cobrado: num(d.cobrado),
     cobrosDeuda: num(d.cobrosDeuda),
+    otrosDias: num(d.otrosDias),
     extras: num(d.extras),
     porCobrar: num(d.porCobrar),
     ticketPromedio: num(d.ticketPromedio),

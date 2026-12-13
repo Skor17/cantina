@@ -200,7 +200,7 @@ export const isCajaRole = (role: Role) => role === 'caja' || role === 'admin';
 /** Puede mandar pedidos a cocina cuando la cantina trabaja con coordinación. */
 export const isCoordRole = (role: Role) => role === 'coordinacion' || isCajaRole(role);
 
-/** Puede cobrar: con "solo la caja cobra" (lo normal en el Poli), solo Cantina / Caja y Administración. */
+/** Puede cobrar: con "solo la caja cobra" (lo normal en el Poli), solo Caja y Administración. */
 export const canCharge = (role: Role, cantina: Pick<Cantina, 'cobraCaja'> | null) => isCajaRole(role) || cantina?.cobraCaja === false;
 
 /** Con coordinación prendida, un pedido con comida espera que Coordinación lo mande a cocina. */

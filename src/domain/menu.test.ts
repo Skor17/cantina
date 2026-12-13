@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adjustPrice, describeChange, menuAsText, mergeCarta, mergeList, parseProductLines, parseProductList, priceChanges } from './menu';
+import { adjustPrice, delimitedToText, describeChange, menuAsText, rowsToText, mergeCarta, mergeList, parseProductLines, parseProductList, priceChanges } from './menu';
 import { COMBOS_CAT, MENU_TEMPLATE } from './template';
 import type { Product } from './types';
 
@@ -125,5 +125,38 @@ describe('carta Grupo Uno 2026/27', () => {
     // sin "actualizar precios" solo completa los que estaban en 0
     expect(mergeCarta(existing, MENU_TEMPLATE, false).update).toEqual([]);
     expect(mergeCarta([p(agua.name, 0)], MENU_TEMPLATE, false).update.length).toBe(1);
+  });
+});
+
+describe('carta desde una planilla', () => {
+  it('las filas de Excel se leen igual que la lista pegada, salteando los títulos', () => {
+    const text = rowsToText([
+      ['Nombre', 'Precio', 'Categoría', 'Dónde', 'Descripción'],
+      ['Pizza común', 9500, 'Pizzas', 'cocina', ''],
+      ['Pepsi; lata', 1800.4, 'Gaseosas', 'directo'],
+      [],
+      ['Combo', '$ 12.000', 'Combos', 'cocina', 'Pizza + gaseosa'],
+    ]);
+    const lines = parseProductLines(text);
+    expect(lines.map((l) => [l.product.name, l.product.price, l.product.cat, l.product.station])).toEqual([
+      ['Pizza común', 9500, 'Pizzas', 'cocina'],
+      ['Pepsi lata', 1800, 'Gaseosas', 'directo'],
+      ['Combo', 12000, 'Combos', 'cocina'],
+    ]);
+    expect(lines[2]!.product.desc).toBe('Pizza + gaseosa');
+    expect(lines[0]!.given).toEqual({ cat: true, station: true, desc: false });
+  });
+
+  it('bajar y volver a subir no cambia nada', () => {
+    const products = [p('Pizza común', 9500, 'Pizzas'), p('Pepsi lata', 1800, 'Gaseosas', 'directo')];
+    const back = parseProductLines(rowsToText(menuAsText(products).split('\n').map((l) => l.split(';'))));
+    const m = mergeList(products, back);
+    expect(m.add).toEqual([]);
+    expect(m.change).toEqual([]);
+  });
+
+  it('un csv con comas se convierte a punto y coma', () => {
+    expect(delimitedToText('Nombre,Precio\n"Pizza, común",9500')).toBe('Nombre;Precio\nPizza, común;9500');
+    expect(delimitedToText('A;1,5')).toBe('A;1,5');
   });
 });

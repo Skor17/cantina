@@ -169,3 +169,47 @@ describe('a cuenta, cobros de deudas, pileta y control', () => {
     expect(unverifiedPayments(payments).map((p) => p.method)).toEqual(['transferencia']);
   });
 });
+
+describe('encargues de otros días', () => {
+  // "Chavela" se pidió el 12-10 y se paga el 12-11: el 12-11 solo tiene sus propios pedidos
+  const hoy = o('h1', 'ca', [['Pizza', 3000, 1]], { jornada: '2026-12-11' });
+  const chavela = o('c1', 'lu', [['Torta', 4200, 1]], { jornada: '2026-12-10', lugar: 'retirar', mesa: null, cliente: 'Chavela Vargas' });
+
+  it('lo cobrado de un pedido de otro día no es venta de hoy y el control da 0', () => {
+    const payments = [pay(['c1'], 4200, 'transferencia', 'ca', { jornada: '2026-12-11' }), pay(['h1'], 3000, 'efectivo', 'ca', { jornada: '2026-12-11' })];
+    const s = summarizeDay('2026-12-11', [hoy], payments);
+    expect(s.cobrado).toBe(7200);
+    expect(s.otrosDias).toBe(4200);
+    expect(s.ticketPromedio).toBe(1500);
+    expect(controlDiff(s)).toBe(0);
+    // sin el campo nuevo se vería la diferencia falsa
+    expect(controlDiff({ ...s, otrosDias: 0 })).toBe(-4200);
+    // y el día del pedido (12-10) no tiene el cobro: queda sin cobrar
+    const d10 = summarizeDay('2026-12-10', [chavela], []);
+    expect(d10.porCobrar).toBe(4200);
+    expect(controlDiff(d10)).toBe(0);
+  });
+
+  it('también cuenta si el encargue se dejó a cuenta', () => {
+    const payments = [pay(['c1'], 4200, 'cuenta', 'ca', { jornada: '2026-12-11', deudor: 'Chavela', tel: '1' })];
+    const s = summarizeDay('2026-12-11', [hoy], payments);
+    expect(s.otrosDias).toBe(4200);
+    expect(s.porCobrar).toBe(3000); // lo de hoy sigue sin cobrar
+    expect(controlDiff(s)).toBe(0);
+  });
+
+  it('un cobro de pedidos de hoy y de otro día: los de hoy se llevan primero lo que deben', () => {
+    const s = summarizeDay('2026-12-11', [hoy], [pay(['c1', 'h1'], 7200, 'efectivo', 'ca', { jornada: '2026-12-11' })]);
+    expect(s.otrosDias).toBe(4200);
+    expect(s.porCobrar).toBe(0);
+    expect(controlDiff(s)).toBe(0);
+  });
+
+  it('los cobros anulados y de deudas no cuentan; el período suma', () => {
+    const anulado = pay(['c1'], 4200, 'efectivo', 'ca', { voidedAt: T });
+    const deuda = pay(['c1'], 1000, 'efectivo', 'ca', { deuda: 'x' });
+    expect(summarizeDay('2026-12-11', [hoy], [anulado, deuda]).otrosDias).toBe(0);
+    const s = summarizeDay('2026-12-11', [hoy], [pay(['c1'], 4200, 'efectivo', 'ca')]);
+    expect(aggregate([s, s]).otrosDias).toBe(8400);
+  });
+});

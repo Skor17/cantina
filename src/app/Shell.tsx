@@ -37,10 +37,10 @@ import { askConfirm } from '../lib/ask';
 export const PUESTO_INFO: Record<Puesto, { icon: string; title: string; help: string }> = {
   mesas: { icon: '🍽️', title: 'Mozo/a', help: 'Abrís mesas, les cargás pedidos y pedís la cuenta cuando la mesa quiere pagar.' },
   coordinacion: { icon: '📋', title: 'Coordinación', help: 'Recibís los pedidos de comida, los mandás a preparar y controlás que salgan.' },
-  cocina: { icon: '🍳', title: 'Cocina', help: 'Ves los pedidos que hay que preparar y avisás cuando están listos.' },
-  caja: { icon: '💰', title: 'Cantina (caja)', help: 'Toda la plata pasa por acá: cobrás las mesas, vendés directo, encargues, pileta, anotados y cerrás la caja.' },
+  cocina: { icon: '🍳', title: 'Cocina / Cantina', help: 'Ves los pedidos que hay que preparar y avisás cuando están listos. Es el puesto de quienes están en la cocina y atienden el mostrador.' },
+  caja: { icon: '💰', title: 'Caja', help: 'La plata: confirmás lo que entra (transferencias y el efectivo que rinden los mozos), vendés directo, encargues, pileta, anotados y cerrás la caja.' },
 };
-export const ROLE_LABEL: Record<Role, string> = { equipo: 'Mozo/a y cocina', coordinacion: 'Coordinación', caja: 'Cantina (caja)', admin: 'Administración' };
+export const ROLE_LABEL: Record<Role, string> = { equipo: 'Mozo/a · Cocina / Cantina', coordinacion: 'Coordinación', caja: 'Caja', admin: 'Administración' };
 
 interface TabDef {
   id: string;

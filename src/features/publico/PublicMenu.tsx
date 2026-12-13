@@ -83,6 +83,7 @@ export function PublicMenu({ cid }: { cid: string }) {
     }
     const link = `${location.origin}/#/pedido/${cid}/${encodePedido({ name: who, items: lines.map((l) => ({ id: l.item.id, qty: l.qty })) })}`;
     const text = pedidoMessage({ cantinaName: menu.name, name: who, lines: lines.map((l) => ({ name: l.item.n, qty: l.qty, price: l.item.p })), link });
+    setCart({}); // el pedido ya salió: la próxima vez que abran la carta arranca vacía
     window.location.href = `https://wa.me/${menu.whatsapp}?text=${encodeURIComponent(text)}`;
   }
 

@@ -52,7 +52,8 @@ export function CajaHoy() {
     if (p.method === 'cuenta' && debts.some((d) => d.origin.id === p.id && d.cobros.length > 0))
       return notify('Esta cuenta ya tiene pagos. Primero anulá esos pagos (dicen "Deuda · …").', 'warn');
     const what = p.method === 'cuenta' ? `lo anotado a cuenta de ${p.deudor ?? p.label}` : `el cobro de ${money(p.amount)} (${p.label})`;
-    if (await askConfirm(`¿Anular ${what}? Por ejemplo, si se devolvió la plata o se cargó mal.`, { ok: 'Anular', danger: true })) voidPayment(session.cid, p.id, me.id);
+    const vuelve = p.method !== 'cuenta' && !p.deuda && p.orderIds.length > 0 ? ' La mesa vuelve a aparecer para cobrarla de nuevo (por ejemplo, si se cobró con el medio equivocado).' : '';
+    if (await askConfirm(`¿Anular ${what}? Por ejemplo, si se devolvió la plata o se cargó mal.${vuelve}`, { ok: 'Anular', danger: true })) voidPayment(session.cid, p.id, me.id);
   }
 
   async function excel() {
@@ -95,7 +96,8 @@ export function CajaHoy() {
       <div className={`mt-2 rounded-2xl p-3 text-sm ${diff === 0 ? 'bg-green-50' : 'bg-orange-50'}`}>
         <b className={diff === 0 ? 'text-ok' : 'text-warn'}>{diff === 0 ? '✔ Control: lo vendido coincide con la plata' : `⚠ Control: no coincide por ${money(Math.abs(diff))}`}</b>
         <p className="mt-1 text-mut">
-          Vendido {money(s.vendido)} = cobrado {money(s.cobrado - s.cobrosDeuda)} + anotado a cuenta {money(s.porMedio.cuenta)} + sin cobrar {money(s.porCobrar)}
+          Vendido {money(s.vendido)} = cobrado {money(s.cobrado - s.cobrosDeuda)} + anotado a cuenta {money(s.porMedio.cuenta)}
+          {s.otrosDias > 0 && <> − {money(s.otrosDias)} de encargues de otros días</>} + sin cobrar {money(s.porCobrar)}
           {diff !== 0 && <> · Puede ser un cobro de más o de menos: revisá las mesas y los cobros de abajo.</>}
         </p>
       </div>

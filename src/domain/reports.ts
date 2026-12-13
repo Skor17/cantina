@@ -44,6 +44,11 @@ export interface DaySummary {
   cobrado: number;
   /** De lo cobrado, cuánto fue para pagar deudas anotadas otros días u hoy. */
   cobrosDeuda: number;
+  /**
+   * De los cobros de esta jornada (que no son de deudas, con cualquier medio, "a cuenta" incluido), lo que
+   * corresponde a pedidos de OTRO día (ej. un encargue pedido ayer y cobrado hoy). No es venta de hoy.
+   */
+  otrosDias: number;
   /** Pileta y otros ingresos que no son de la carta (ya incluidos en vendido). */
   extras: number;
   porCobrar: number;
@@ -65,7 +70,37 @@ export interface DaySummary {
   porMesa: MesaSummary[];
 }
 
-const emptyMedio = (): Record<PayMethod, number> => ({ efectivo: 0, transferencia: 0, mp: 0, cuenta: 0 });
+/**
+ * La parte de los cobros (activos, sin deudas) que cubre pedidos que no están en `orders` (de otros días).
+ * Si un cobro cubre pedidos de hoy y de otros días, los de hoy se llevan primero lo que deben.
+ */
+function paidForOtherDays(orders: Pick<Order, 'id' | 'total'>[], activePays: Payment[]): number {
+  const totals = new Map(orders.map((o) => [o.id, o.total]));
+  const paid = new Map<string, number>();
+  let otros = 0;
+  for (const p of activePays) {
+    if (p.voidedAt || p.deuda) continue;
+    let left = p.amount;
+    let lastKnown: string | null = null;
+    let hasOther = false;
+    for (const id of p.orderIds) {
+      if (!totals.has(id)) {
+        hasOther = true;
+        continue;
+      }
+      lastKnown = id;
+      const owed = Math.max(0, (totals.get(id) ?? 0) - (paid.get(id) ?? 0));
+      const part = Math.min(left, owed);
+      paid.set(id, (paid.get(id) ?? 0) + part);
+      left -= part;
+    }
+    if (hasOther) otros += left;
+    else if (lastKnown) paid.set(lastKnown, (paid.get(lastKnown) ?? 0) + left); // sobra: queda en el último de hoy
+  }
+  return otros;
+}
+
+const emptyMedio =(): Record<PayMethod, number> => ({ efectivo: 0, transferencia: 0, mp: 0, cuenta: 0 });
 const MEDIOS: PayMethod[] = ['efectivo', 'transferencia', 'mp', 'cuenta'];
 const emptyLugar = (): Record<Lugar, number> => ({ mesa: 0, caja: 0, retirar: 0 });
 const hourOf = (ms: number) => new Date(ms + TZ_OFFSET_H * 3_600_000).getUTCHours();
@@ -131,9 +166,10 @@ export function summarizeDay(jornada: string, allOrders: Order[], allPayments: P
     else closures.add([...p.orderIds].sort().join(','));
   }
 
+  const otrosDias = paidForOtherDays(orders, activePays);
   const porCobrar = valid.reduce((s, o) => s + remainingFor(o, paid), 0);
   const gastos = gastosList.reduce((s, g) => s + g.monto, 0);
-  const deVentas = cobrado - cobrosDeuda + porMedio.cuenta;
+  const deVentas = cobrado - cobrosDeuda + porMedio.cuenta - otrosDias;
   return {
     jornada,
     pedidos: valid.length,
@@ -142,6 +178,7 @@ export function summarizeDay(jornada: string, allOrders: Order[], allPayments: P
     vendido,
     cobrado,
     cobrosDeuda,
+    otrosDias,
     extras,
     porCobrar,
     ticketPromedio: closures.size ? Math.round(deVentas / closures.size) : 0,
@@ -188,12 +225,13 @@ export function cashByPerson(pending: Payment[]): CashByPerson[] {
 
 /**
  * Control de Administración: lo vendido (artículos) tiene que coincidir con la caja.
- * Vendido = cobrado por ventas (sin cobros de deudas) + anotado a cuenta + lo que falta cobrar.
- * Devuelve la diferencia (0 = coincide). Puede no dar 0 si se cobró hoy algo pedido otro día (un encargue)
- * o si se anuló un cobro sin anular el pedido.
+ * Vendido = cobrado por ventas (sin cobros de deudas) + anotado a cuenta − lo cobrado de pedidos de otros
+ * días (encargues) + lo que falta cobrar. Devuelve la diferencia (0 = coincide). Anular un pedido ya
+ * cobrado anula también su cobro, y anular un cobro deja la mesa para cobrar de nuevo: así no quedan
+ * diferencias falsas.
  */
-export function controlDiff(s: Pick<DaySummary, 'vendido' | 'cobrado' | 'cobrosDeuda' | 'porMedio' | 'porCobrar'>): number {
-  return s.vendido - (s.cobrado - s.cobrosDeuda + s.porMedio.cuenta + s.porCobrar);
+export function controlDiff(s: Pick<DaySummary, 'vendido' | 'cobrado' | 'cobrosDeuda' | 'porMedio' | 'porCobrar'> & { otrosDias?: number }): number {
+  return s.vendido - (s.cobrado - s.cobrosDeuda + s.porMedio.cuenta - (s.otrosDias ?? 0) + s.porCobrar);
 }
 
 /** Pedidos con plata pendiente (mesas abiertas o cobradas de menos). */
@@ -219,7 +257,7 @@ export function aggregate(days: DaySummary[]): RangeSummary {
   const people = new Map<string, PersonSummary>();
   const products = new Map<string, ProductSummary>();
   const mesas = new Map<number, MesaSummary>();
-  let pedidos = 0, anulados = 0, cuentas = 0, vendido = 0, cobrado = 0, cobrosDeuda = 0, extras = 0, porCobrar = 0, gastos = 0, gastosCaja = 0;
+  let pedidos = 0, anulados = 0, cuentas = 0, vendido = 0, cobrado = 0, cobrosDeuda = 0, otrosDias = 0, extras = 0, porCobrar = 0, gastos = 0, gastosCaja = 0;
 
   for (const d of sorted) {
     pedidos += d.pedidos;
@@ -228,6 +266,7 @@ export function aggregate(days: DaySummary[]): RangeSummary {
     vendido += d.vendido;
     cobrado += d.cobrado;
     cobrosDeuda += d.cobrosDeuda;
+    otrosDias += d.otrosDias ?? 0;
     extras += d.extras;
     porCobrar += d.porCobrar;
     gastos += d.gastos;
@@ -268,9 +307,10 @@ export function aggregate(days: DaySummary[]): RangeSummary {
     vendido,
     cobrado,
     cobrosDeuda,
+    otrosDias,
     extras,
     porCobrar,
-    ticketPromedio: cuentas ? Math.round((cobrado - cobrosDeuda + porMedio.cuenta) / cuentas) : 0,
+    ticketPromedio: cuentas ? Math.round((cobrado - cobrosDeuda + porMedio.cuenta - otrosDias) / cuentas) : 0,
     gastos,
     gastosCaja,
     ganancia: cobrado - gastos,

@@ -55,6 +55,34 @@ describe('mesas abiertas', () => {
   });
 });
 
+describe('cobro anulado: la mesa vuelve a cobrarse', () => {
+  const a = o('mesa', 7, [['Pizza', 9000, 1]], { closedAt: T + 10 });
+  const b = o('mesa', 7, [['Gaseosa', 2000, 1]], { closedAt: T + 10 });
+  const viejo = o('mesa', 7, [['Café', 1000, 1]], { closedAt: T + 10 }); // cobrado en otra cuenta, sin relación
+  const voided = (ids: string[], amount: number): Payment => ({ ...pay(ids, amount), id: 'v1', voidedAt: T + 20, voidedBy: 'caro' });
+
+  it('los pedidos cerrados con un cobro anulado y plata pendiente reaparecen', () => {
+    const tabs = openTabs([a, b, viejo], [voided([a.id, b.id], 11000), pay([viejo.id], 1000)]);
+    expect(tabs).toHaveLength(1);
+    expect(tabs[0]!.label).toBe('Mesa 7');
+    expect(tabs[0]!.orders.map((x) => x.id)).toEqual([a.id, b.id]);
+    expect(tabs[0]!.remaining).toBe(11000);
+  });
+
+  it('si ya se volvió a cobrar completo, no reaparecen; los cerrados sin cobro anulado tampoco', () => {
+    expect(openTabs([a, b], [voided([a.id, b.id], 11000), { ...pay([a.id, b.id], 11000), id: 'nuevo' }])).toEqual([]);
+    expect(openTabs([a, b, viejo], [])).toEqual([]);
+  });
+
+  it('un cobro de deuda anulado no reabre nada', () => {
+    expect(openTabs([a], [{ ...voided([a.id], 9000), deuda: 'x' }])).toEqual([]);
+  });
+
+  it('los anulados no reaparecen', () => {
+    expect(openTabs([{ ...a, voidedAt: T }], [voided([a.id], 9000)])).toEqual([]);
+  });
+});
+
 describe('pedir la cuenta', () => {
   it('la mesa muestra la última vez que pidieron la cuenta', () => {
     const x = o('mesa', 9, [['Pizza', 9000, 1]], { billAt: T + 5 });

@@ -28,7 +28,7 @@ export function MisMesas() {
       <div className="rounded-2xl bg-white p-4 text-center">
         <div className="text-sm text-mut">Pediste hoy</div>
         <div className="text-4xl font-extrabold">{money(total)}</div>
-        <div className="mt-1 text-sm text-mut">La plata la cobra Cantina / Caja: vos pedís la cuenta desde la mesa.</div>
+        <div className="mt-1 text-sm text-mut">La plata la cobra la Caja: vos pedís la cuenta desde la mesa.</div>
       </div>
       {myOpen.length > 0 && (
         <p className="mt-3 rounded-2xl bg-orange-50 p-3 font-semibold text-warn">

@@ -3,9 +3,10 @@
 // - "+ Agregar acá" en cada categoría; renombrar una categoría; sacar y volver a poner productos.
 // - "Cambiar precios": subir (o bajar) un % todo el menú o una categoría, con redondeo y vista previa.
 // - Copiar la carta como texto (para el grupo de la semana siguiente) e importar una lista.
-// - Cargar la carta de Grupo Uno 2026/27 (agrega lo que falta y, si se quiere, actualiza precios).
+// - Bajar la carta en Excel, editarla en la compu y subirla (muestra los cambios antes de aplicar; nunca borra).
+// - Cargar la carta de Grupo Uno 2026/27: solo la primera vez, con la carta vacía.
 // - Combos para llevar: la descripción dice qué trae cada combo (se cambia tocando el nombre).
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { DEFAULT_CATEGORY, compareProducts, groupByCategory, isDrinkCategory, matchesSearch } from '../../domain/categories';
 import { describeChange, menuAsText, mergeCarta, mergeList, parseProductLines, priceChanges } from '../../domain/menu';
 import { COMBOS_CAT, MENU_TEMPLATE } from '../../domain/template';
@@ -17,16 +18,19 @@ import { notify } from '../../lib/notify';
 import { plural } from '../../lib/text';
 import { Btn, Empty, Field, SectionTitle, Sheet, inputClass } from '../../ui/kit';
 import { askConfirm, askText } from '../../lib/ask';
+import { downloadCarta, readCartaFile } from './cartaFile';
 
 type Editing = { product: Product } | { newIn: string } | null;
 
 export function Menu() {
-  const { session, products } = useCantina();
+  const { session, products, cantina } = useCantina();
   const [q, setQ] = useState('');
   const [editing, setEditing] = useState<Editing>(null);
   const [pricing, setPricing] = useState(false);
   const [importing, setImporting] = useState(false);
   const [carta, setCarta] = useState(false);
+  const [importText, setImportText] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
   const active = products.filter((p) => p.active);
   const visible = q.trim() ? active.filter((p) => matchesSearch(p, q)) : active;
   const inactive = products.filter((p) => !p.active).sort(compareProducts);
@@ -48,9 +52,11 @@ export function Menu() {
           Cambiar precios
         </Btn>
       </div>
-      <Btn variant="ghost" className="mt-2 w-full" onClick={() => setCarta(true)}>
-        📋 Cargar la carta Grupo Uno 2026/27
-      </Btn>
+      {!products.length && (
+        <Btn variant="ghost" className="mt-2 w-full" onClick={() => setCarta(true)}>
+          📋 Cargar la carta Grupo Uno 2026/27
+        </Btn>
+      )}
       {sinPrecio.length > 0 && (
         <p className="mt-2 rounded-2xl bg-orange-50 p-3 text-sm">
           <b className="text-warn">⚠ {plural(sinPrecio.length, 'producto sin precio', 'productos sin precio')}</b>: {sinPrecio.map((p) => p.name).join(', ')}. No se
@@ -108,7 +114,38 @@ export function Menu() {
         </>
       )}
 
-      <div className="mt-6 grid grid-cols-2 gap-2">
+      <p className="mt-6 mb-2 text-sm text-mut">
+        <b>Para cambiar la carta:</b> Bajar la carta en Excel → editala en la compu → Subir la carta. Solo cambia lo que modificaste y agrega lo nuevo; nunca borra nada.
+      </p>
+      <input
+        ref={fileRef}
+        type="file"
+        accept=".xlsx,.xls,.csv,.txt"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (!file) return;
+          readCartaFile(file)
+            .then((text) => {
+              if (!parseProductLines(text).length) return notify('No encontré productos en ese archivo. Tiene que tener Nombre y Precio en cada renglón.', 'warn');
+              setImportText(text);
+              setImporting(true);
+            })
+            .catch((err: unknown) => notify(err instanceof Error ? err.message : 'No pude leer ese archivo.', 'warn'));
+        }}
+      />
+      <div className="grid grid-cols-2 gap-2">
+        <Btn
+          variant="ghost"
+          disabled={!active.length}
+          onClick={() => downloadCarta(products, cantina?.name ?? 'cantina').catch(() => notify('No pude armar el Excel. Probá de nuevo.', 'warn'))}
+        >
+          📥 Bajar la carta en Excel
+        </Btn>
+        <Btn variant="ghost" onClick={() => fileRef.current?.click()}>
+          📂 Subir la carta (Excel)
+        </Btn>
         <Btn variant="ghost" onClick={() => setImporting(true)}>
           📄 Pegar lista de precios
         </Btn>
@@ -133,7 +170,7 @@ export function Menu() {
       )}
       {pricing && <PriceSheet onClose={() => setPricing(false)} />}
       {carta && <CartaSheet onClose={() => setCarta(false)} />}
-      <ImportSheet open={importing} onClose={() => setImporting(false)} />
+      <ImportSheet open={importing} text={importText} setText={setImportText} onClose={() => setImporting(false)} />
     </div>
   );
 }
@@ -367,15 +404,14 @@ function PriceSheet({ onClose }: { onClose: () => void }) {
   );
 }
 
-function ImportSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+function ImportSheet({ open, text, setText, onClose }: { open: boolean; text: string; setText: (t: string) => void; onClose: () => void }) {
   const { session, products } = useCantina();
-  const [text, setText] = useState('');
   const lines = parseProductLines(text);
   // lo que ya está (mismo nombre) cambia; lo nuevo se agrega. Nunca borra nada.
   const m = mergeList(products, lines);
   const nothing = !m.add.length && !m.change.length;
   return (
-    <Sheet open={open} onClose={onClose} title="Pegar lista de precios">
+    <Sheet open={open} onClose={onClose} title="Cambios en la carta">
       <p className="mb-2 text-mut">
         Un producto por renglón: <b>Nombre;Precio;Categoría;cocina o directo;Descripción</b> (lo del final es opcional). Para editar la carta entera:
         tocá Copiar la carta, cambiala donde quieras (notas, Excel) y pegala acá.

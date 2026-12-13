@@ -9,8 +9,12 @@ Publicada en https://cantina-del-poli.web.app (proyecto Firebase `cantina-del-po
 
 ## Reglas del negocio (las definió quien maneja la cantina; respetarlas)
 
-- **Toda la plata entra por la caja** (`cantina.cobraCaja`, por defecto true). Los mozos no cobran: tocan
-  "Pedir la cuenta" (`order.billAt`) y la caja cobra. Se puede apagar en Ajustes.
+- **Los mozos cobran sus mesas y le rinden el efectivo a la Caja**, que lo confirma ("Recibí") en Hoy. Todo
+  cobro igual queda registrado y la plata pasa por la Caja. "Solo la caja cobra" (`cantina.cobraCaja`) queda
+  como opción en Ajustes: con eso, los mozos tocan "Pedir la cuenta" (`order.billAt`) y cobra la Caja.
+- **Caja = una sola persona** (la responsable de la plata; la app avisa si cargan una segunda). **Cocina /
+  Cantina** van juntas: el puesto "Cocina / Cantina" es el de la cocina y el mostrador. "Cantina" ya no se usa
+  para nombrar la caja.
 - Medios de pago: **efectivo**, **transferencia** y **a cuenta** (`method: 'cuenta'`, con nombre y teléfono
   obligatorios). "a cuenta" no es plata: queda en **Anotados** y se cobra después con un cobro que apunta a
   la deuda (`payment.deuda` = id del cobro "a cuenta"). Nada se borra: se anula.
@@ -21,7 +25,7 @@ Publicada en https://cantina-del-poli.web.app (proyecto Firebase `cantina-del-po
 - **Pileta, entradas, alquileres** y otros ingresos: solo por la caja, con "Ingreso extra" (pedido de caja con
   un ítem de la categoría `Ingresos extra`).
 - **Roles**: `equipo` (mozo/a o cocina), `coordinacion` (recibe los pedidos de comida y los manda a cocina:
-  `order.coordAt`, solo si `cantina.coordina`), `caja` (Cantina: toda la plata), `admin` (Administración:
+  `order.coordAt`, solo si `cantina.coordina`), `caja` (Caja: la responsable de la plata), `admin` (Administración:
   todo + equipo + ajustes, entra con Google). PIN por defecto **1234** (igual hace falta el link personal).
 - **Control para administración**: lo vendido tiene que coincidir con la plata:
   `vendido = cobrado − cobros de deudas viejas + anotado a cuenta + sin cobrar` (`controlDiff` en

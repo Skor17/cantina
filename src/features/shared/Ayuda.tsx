@@ -112,7 +112,7 @@ const STEPS: Record<Puesto, Array<[string, ReactNode]>> = {
 const TITLE: Record<Puesto, string> = {
   mesas: 'Cómo se usa: mozo/a',
   coordinacion: 'Cómo se usa: coordinación',
-  cocina: 'Cómo se usa: cocina',
+  cocina: 'Cómo se usa: cocina / cantina',
   caja: 'Cómo se usa: caja',
 };
 

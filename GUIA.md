@@ -14,23 +14,26 @@ derecha) → **❓ Cómo se usa**.
 2. Escribí el nombre de la cantina (por ejemplo, "Cantina Poli") y tu nombre. Dejá marcado
    **Empezar con la carta de ejemplo**: ya trae la carta Grupo Uno 2026/27 (comidas con los precios de la
    temporada pasada y bebidas con los precios sugeridos 2026/27).
-3. Elegí **Cantina (caja)**.
+3. Elegí **Caja**.
 4. **Más › Carta**: revisá los precios (ver [Cambiar la carta](#4-cambiar-la-carta)). Arriba avisa qué
    productos están **sin precio** (tostado, choclo…): no se pueden vender hasta que les pongas precio.
 5. **Más › Equipo › +** (el botón redondo de abajo a la derecha): cargá a cada uno con su nombre y su rol.
    El PIN arranca en **1234** (con **Otro** le ponés uno al azar).
-   - **🍽️ Mozo/a · Cocina**: toma pedidos o cocina (elige el puesto al entrar). **No cobra**: pide la cuenta.
+   - **🍽️ Mozo/a · Cocina / Cantina**: toma pedidos, o está en la cocina y la cantina (elige el puesto al entrar).
+     **Cobra sus mesas** y después le rinde el efectivo a la Caja.
    - **📋 Coordinación**: recibe los pedidos de comida y los manda a preparar; ve lo que está listo, las
      cuentas pedidas y los encargues.
-   - **💰 Cantina (caja)**: toda la plata. Cobra las mesas, vende, encargues, pileta, anotados (a cuenta),
-     gastos, cierre del día, stock, reportes y la carta.
+   - **💰 Caja**: **una sola persona**, la responsable de la plata. Confirma lo que entra (transferencias y el
+     efectivo que rinden los mozos), vende, encargues, pileta, anotados (a cuenta), gastos, cierre del día,
+     stock, reportes y la carta. Si cargás a una segunda persona en Caja, la app te pregunta.
    - **⭐ Administración**: todo, también el equipo y los ajustes. Entra con su Google en vez de PIN.
 6. Al tocar **Guardar** aparece **su link**: tocá **📲 WhatsApp** y mandáselo a esa persona **por privado**
    (no al grupo: cada link es de una sola persona). El PIN decíselo aparte. Después también lo podés mandar
    con el botón **📲 Link** que está al lado de cada nombre.
 7. **Más › Ajustes**: cargá el alias para transferencias, el WhatsApp donde reciben pedidos y la meta del
    viaje. Dos opciones importantes:
-   - **Toda la plata entra por la caja** (viene marcada): los mozos no cobran, piden la cuenta.
+   - **Solo la caja cobra** (viene sin marcar): los mozos cobran sus mesas y le rinden el efectivo a la Caja. Si la
+     marcás, los mozos no cobran: piden la cuenta y cobra la Caja.
    - **Hay una persona coordinando la cocina**: marcala solo si alguien va a estar en Coordinación (si no, la
      comida se queda esperando).
 
@@ -42,7 +45,7 @@ derecha) → **❓ Cómo se usa**.
 
 1. Abrí el link que te mandó la organizadora por WhatsApp. Es **solo tuyo**: no lo pases.
 2. Poné tu PIN.
-3. Elegí dónde estás hoy: **Mozo/a**, **Coordinación**, **Cocina** o **Cantina (caja)** (solo aparecen los
+3. Elegí dónde estás hoy: **Mozo/a**, **Coordinación**, **Cocina / Cantina** o **Caja** (solo aparecen los
    que tu rol permite; se cambia cuando quieras tocando tu nombre).
 4. Instalá la app, así queda como un ícono y abre aunque no haya señal:
    - **Android**: tocá **Instalar** en el cartel azul. Si no aparece: los tres puntitos **⋮** de Chrome →
@@ -60,8 +63,10 @@ derecha) → **❓ Cómo se usa**.
    las llevás vos.
 4. Cuando la comida está lista, **suena** y aparece en verde. La llevás y tocás **Entregado en la mesa**.
 5. ¿Piden algo más? Entrá a la mesa → **＋ Agregar pedido**.
-6. **Vos no cobrás.** Cuando la mesa quiere pagar: entrá a la mesa → **🧾 Pedir la cuenta**. A la caja le
-   suena y la mesa le aparece primero, en naranja. La gente paga en la caja.
+6. **Vos cobrás tus mesas.** Cuando la mesa quiere pagar: entrá a la mesa → **Cobrar y cerrar** y elegí cómo
+   paga (en efectivo te calcula el vuelto). En **Mi caja** ves cuánta plata le tenés que dar a la Caja: se la
+   das y ella la confirma con **Recibí** (queda "✓ rendido").
+   Si la cantina tiene marcado **Solo la caja cobra**, en cambio tocás **🧾 Pedir la cuenta** y cobra la Caja.
 7. En **Mis mesas** ves todo lo que cargaste hoy y si cada mesa ya está **Cobrada ✔**.
 
 > Lo que consume el equipo también se carga y se paga, como cualquier mesa.
@@ -73,7 +78,7 @@ derecha) → **❓ Cómo se usa**.
 3. **En cocina**, **Cuentas pedidas** y **Encargues**: para tener todo a la vista.
 4. Lo que cargás vos (desde **Mesas**) va directo a cocina.
 
-### 🍳 Cocina
+### 🍳 Cocina / Cantina
 1. Los pedidos aparecen solos y **suenan**. Si dice "Sonido apagado", tocá el cartel una vez.
 2. **Empezar** cuando lo arrancás (opcional) y **Listo ✔** cuando está: al mozo le suena.
 3. ¿Se terminó algo? **Agotados** → tocá el producto (deja de aparecer para pedir).
@@ -83,7 +88,7 @@ derecha) → **❓ Cómo se usa**.
 > pedidos van directo a la cuenta de la mesa y el mozo le avisa a la cocina (con **Mostrar** le enseña el pedido
 > en la pantalla).
 
-### 💰 Cantina (caja) — toda la plata pasa por acá
+### 💰 Caja — la responsable de la plata
 - **Mesas**: todas las mesas abiertas. Las que **pidieron la cuenta** aparecen primero, en naranja, y suena.
   Entrá → **Cobrar y cerrar** → cómo paga:
   - **Efectivo** (te dice el vuelto), **Transferencia** (muestra el alias) o
@@ -127,9 +132,10 @@ Lo hace la organizadora o quien está en la caja, en **Más › Carta**. Los cam
 - **Cambiar nombre, descripción, categoría o si pasa por cocina**: tocá el nombre del producto.
 - **Combos para llevar**: tocá el combo para cambiar **qué trae** (la descripción) y el precio para cambiar
   el precio. Para un combo nuevo: **+ Agregar acá** en "Combos para llevar".
-- **Cargar la carta Grupo Uno 2026/27** (si la cantina es vieja o faltan productos): agrega lo que falta y, si
-  querés, actualiza los precios a los de la carta original. Si ya está todo, dice "Ya está todo cargado así".
-  Ojo: con "Actualizar también los precios" tildado, vuelve a los precios originales lo que cambiaste a mano.
+- **Para cambiar la carta**: **📥 Bajar la carta en Excel** → editala en la compu → **📂 Subir la carta (Excel)**.
+  Te muestra los cambios y recién aplica cuando confirmás. Solo cambia lo que modificaste y agrega lo nuevo;
+  nunca borra nada. Así podés guardar la carta de toda la temporada en un archivo tuyo.
+- **📋 Cargar la carta Grupo Uno 2026/27**: solo aparece cuando la cantina todavía no tiene productos (primera vez).
 - **Bebidas opcionales** (Red Bull, Campari…): están en "Sacados de la carta". Tocá **Volver a poner** para
   venderlas.
 - **Sacar un producto**: tocá el nombre → **Sacar de la carta**. Abajo queda en "Sacados de la carta", con
@@ -141,7 +147,7 @@ Lo hace la organizadora o quien está en la caja, en **Más › Carta**. Los cam
   lista y pegala en **📄 Pegar lista de precios**: te muestra qué precios cambian y qué productos se agregan
   antes de aplicar.
 - **Pasarle la carta al grupo de la semana siguiente**: **Copiar la carta**, se la mandan por WhatsApp y el
-  otro grupo la pega en **📄 Pegar lista de precios**.
+  otro grupo la pega en **📄 Pegar lista de precios** (o le pasan el Excel y lo sube).
 
 ## 5. Al final de la noche (caja)
 
@@ -168,8 +174,8 @@ En **Más › Reportes** están el día, la semana, el mes y toda la temporada, 
 ## 7. Preguntas frecuentes
 
 - **Me olvidé el PIN.** Administración lo ve en Más › Equipo (si no se cambió, es 1234).
-- **Un mozo necesita cobrar** (por ejemplo, una noche sin caja). Más › Ajustes → destildá **Toda la plata
-  entra por la caja**.
+- **Quiero que los mozos no cobren.** Más › Ajustes → tildá **Solo la caja cobra**: los mozos piden la cuenta y
+  cobra la Caja.
 - **Cambié de celular.** Abrí tu link de nuevo y poné tu PIN.
 - **Perdí mi link, o lo vio alguien más.** La organizadora te manda uno nuevo: Más › Equipo › tu nombre →
   **Link nuevo**. El viejo deja de servir.

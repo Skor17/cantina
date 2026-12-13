@@ -1,7 +1,7 @@
 // Coordinación: ve todos los pedidos de la jornada en un solo tablero. Si la cantina trabaja con coordinación
 // (Más › Ajustes), los pedidos con comida le llegan primero a Coordinación, que los manda a cocina en el orden
 // que conviene. Después controla lo que está en cocina, lo que está listo para entregar, los encargues y las
-// cuentas pedidas (la plata la cobra Cantina / Caja).
+// cuentas pedidas (la plata la cobra la Caja).
 import { hhmm, minutesSince } from '../../domain/jornada';
 import { money } from '../../domain/money';
 import { DELIVER_BUTTON, canVoid, deliverTarget, isLate, lugarLabel, orderStatus, statusText, waitsCoord } from '../../domain/orders';
@@ -91,7 +91,7 @@ export function Coordinacion() {
               <b>{money(x.remaining)}</b>
             </div>
           ))}
-          <p className="p-3 pt-0 text-sm text-mut">Las cobra Cantina / Caja.</p>
+          <p className="p-3 pt-0 text-sm text-mut">Las cobra la Caja.</p>
         </div>
       ) : (
         <Empty>—</Empty>

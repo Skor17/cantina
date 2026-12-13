@@ -292,12 +292,13 @@ export function Reportes() {
 }
 
 /** Control para administración: lo vendido (ítems) tiene que coincidir con la plata que entró por la caja. */
-function ControlBox({ r }: { r: Pick<RangeSummary, 'vendido' | 'cobrado' | 'cobrosDeuda' | 'porMedio' | 'porCobrar' | 'extras'> }) {
+function ControlBox({ r }: { r: Pick<RangeSummary, 'vendido' | 'cobrado' | 'cobrosDeuda' | 'otrosDias' | 'porMedio' | 'porCobrar' | 'extras'> }) {
   const diff = controlDiff(r);
   const rows: Array<[string, number]> = [
     ['Cobrado (efectivo + transferencias)', r.cobrado],
     ['− lo que se cobró de deudas viejas', -r.cobrosDeuda],
     ['+ anotado a cuenta', r.porMedio.cuenta],
+    ...(r.otrosDias > 0 ? ([['− de encargues de otros días', -r.otrosDias]] as Array<[string, number]>) : []),
     ['+ sin cobrar todavía', r.porCobrar],
   ];
   return (

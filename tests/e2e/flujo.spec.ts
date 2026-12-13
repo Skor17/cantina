@@ -29,7 +29,7 @@ async function waitForOfflineReady(page: Page) {
   });
 }
 
-type PuestoName = 'Mozo/a' | 'Cocina' | 'Cantina (caja)' | 'Coordinación';
+type PuestoName = 'Mozo/a' | 'Cocina / Cantina' | 'Caja' | 'Coordinación';
 const escape = (t: string) => t.replace(/[()/]/g, '\\$&');
 
 async function pickPuesto(page: Page, puesto: PuestoName) {
@@ -128,7 +128,7 @@ test('jornada completa: mesas, cocina, venta en caja, para retirar, stock, corte
   // ---------- la organizadora crea la cantina (entra con Google) ----------
   const admin = await createCantina(browser, 'ana@gmail.com', 'Ana Pérez', 'Cantina Test');
   await shot(admin, '01-puesto');
-  await pickPuesto(admin, 'Cantina (caja)');
+  await pickPuesto(admin, 'Caja');
   await expect(admin.getByRole('banner')).toContainText('Cantina Test');
 
   // ---------- equipo, link y stock ----------
@@ -137,6 +137,12 @@ test('jornada completa: mesas, cocina, venta en caja, para retirar, stock, corte
   const linkLucia = await addPerson(admin, 'Lucía', '1111');
   const linkCarla = await addPerson(admin, 'Carla', '2222');
   expect(linkLucia).not.toBe(linkCarla); // cada una tiene el suyo
+
+  // las cantinas nuevas arrancan con la caja apagada (los mozos cobran); acá se prende "Toda la plata entra por la caja"
+  await admin.getByRole('button', { name: 'Ajustes', exact: true }).click();
+  await admin.getByLabel(/Toda la plata entra por la caja/).check();
+  await admin.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await expect(admin.getByRole('status')).toContainText('Ajustes guardados');
 
   await admin.getByRole('button', { name: 'Carta', exact: true }).click();
   await admin.getByRole('button', { name: /^Hamburguesa simple/ }).click();
@@ -153,8 +159,8 @@ test('jornada completa: mesas, cocina, venta en caja, para retirar, stock, corte
   await pickPuesto(moza, 'Mozo/a');
   const cocina = await newDevice(browser, TABLET);
   await joinWithPin(cocina, linkCarla, 'Carla', '2222');
-  await expect(cocina.getByRole('button', { name: /Cantina \(caja\)/ })).toHaveCount(0); // el equipo no ve el puesto de caja
-  await pickPuesto(cocina, 'Cocina');
+  await expect(cocina.getByRole('button', { name: /💰 Caja/ })).toHaveCount(0); // el equipo no ve el puesto de caja
+  await pickPuesto(cocina, 'Cocina / Cantina');
 
   // ---------- la moza abre la mesa 5 ----------
   await moza.getByRole('button', { name: '＋ Nueva mesa' }).click();
@@ -379,7 +385,7 @@ test('jornada completa: mesas, cocina, venta en caja, para retirar, stock, corte
 
 test('carta fácil de cambiar, menú para clientes, pedido por WhatsApp y modo práctica', async ({ browser }) => {
   const admin = await createCantina(browser, 'bea@gmail.com', 'Bea Gómez', 'Cantina Dos');
-  await pickPuesto(admin, 'Cantina (caja)');
+  await pickPuesto(admin, 'Caja');
   const main = admin.locator('main');
   const status = admin.getByRole('status');
   await tab(admin, 'Más');
@@ -433,7 +439,7 @@ test('carta fácil de cambiar, menú para clientes, pedido por WhatsApp y modo p
 
   // pegar una lista de precios (la que arma Claude a partir de un PDF): cambia lo que ya está y agrega lo nuevo
   await admin.getByRole('button', { name: '📄 Pegar lista de precios' }).click();
-  const lista = admin.getByRole('dialog', { name: 'Pegar lista de precios' });
+  const lista = admin.getByRole('dialog', { name: 'Cambios en la carta' });
   await lista.getByRole('textbox').fill(['Pizza común;$ 9.500;Pizzas', 'pepsi 1,5 l;5000;Gaseosas', 'Pizza fugazza;12500;Pizzas', 'Alfajor Jorgito;1200;Kiosco'].join(String.fromCharCode(10)));
   await expect(lista).toContainText('2 productos cambian · 2 productos nuevos');
   await expect(lista).toContainText('Pizza común$9.000 → $9.500');
@@ -446,11 +452,8 @@ test('carta fácil de cambiar, menú para clientes, pedido por WhatsApp y modo p
   await expect(admin.getByRole('button', { name: /^Precio de Pizza fugazza:/ })).toHaveText('$12.500');
   await expect(admin.getByRole('button', { name: /^Precio de Alfajor Jorgito:/ })).toHaveText('$1.200');
 
-  // el botón de la carta Grupo Uno no pisa lo que se cambió a mano (salvo que se tilde "actualizar precios")
-  await admin.getByRole('button', { name: '📋 Cargar la carta Grupo Uno 2026/27' }).click();
-  const carta = admin.getByRole('dialog', { name: 'Carta Grupo Uno 2026/27' });
-  await expect(carta).toContainText('Ya está todo cargado así');
-  await carta.getByRole('button', { name: 'Cerrar' }).click();
+  // el botón de la carta Grupo Uno 2026/27 solo aparece con la carta vacía
+  await expect(admin.getByRole('button', { name: '📋 Cargar la carta Grupo Uno 2026/27' })).toHaveCount(0);
 
   // el WhatsApp de pedidos y el link del menú para clientes
   await admin.getByRole('button', { name: 'Ajustes', exact: true }).click();
@@ -581,7 +584,7 @@ test('carta fácil de cambiar, menú para clientes, pedido por WhatsApp y modo p
 
 test('mozo cobra con la caja apagada y rinde el efectivo, envío a domicilio y mostrar la cuenta', async ({ browser }) => {
   const admin = await createCantina(browser, 'rosa@gmail.com', 'Rosa Gómez', 'Cantina Rendición');
-  await pickPuesto(admin, 'Cantina (caja)');
+  await pickPuesto(admin, 'Caja');
 
   // la caja deja que los mozos cobren (Ajustes) y suma a Lucía al equipo
   await tab(admin, 'Más');
@@ -645,4 +648,123 @@ test('una cuenta de Google no habilitada no puede crear una cantina', async ({ b
   await shot(page, '15-cuenta-no-habilitada');
   await page.getByRole('button', { name: 'Usar otra cuenta' }).click();
   await expect(page.getByRole('button', { name: /Soy organizadora/ })).toBeVisible();
+});
+
+/** Cambia de puesto desde el nombre de arriba (la primera vez en cada puesto se abre sola la ayuda). */
+async function switchPuesto(page: Page, who: string, puesto: RegExp, firstTime: boolean) {
+  await page.getByRole('banner').getByRole('button', { name: new RegExp(who) }).click();
+  await page.getByRole('dialog', { name: who }).getByRole('button', { name: puesto }).click();
+  if (firstTime) await page.getByRole('dialog', { name: /^Cómo se usa/ }).getByRole('button', { name: 'Entendido' }).click();
+}
+
+test('carta en Excel: bajarla y subirla, cambios desde un .csv, y nombres de los puestos', async ({ browser }) => {
+  const admin = await createCantina(browser, 'carla.excel@gmail.com', 'Elena Ruiz', 'Cantina Excel');
+  // los puestos con sus nombres nuevos
+  await expect(admin.getByRole('button', { name: /💰 Caja/ })).toBeVisible();
+  await expect(admin.getByRole('button', { name: /🍳 Cocina \/ Cantina/ })).toBeVisible();
+  await expect(admin.getByRole('button', { name: /Cantina \(caja\)/ })).toHaveCount(0);
+  await pickPuesto(admin, 'Caja');
+  const status = admin.getByRole('status');
+  await tab(admin, 'Más');
+  await admin.getByRole('button', { name: 'Carta', exact: true }).click();
+
+  // bajar la carta en Excel y subir ese mismo archivo: no hay nada para cambiar
+  const [descarga] = await Promise.all([admin.waitForEvent('download'), admin.getByRole('button', { name: '📥 Bajar la carta en Excel' }).click()]);
+  expect(descarga.suggestedFilename()).toMatch(/^carta-.*\.xlsx$/);
+  const xlsx = 'test-results/carta-descargada.xlsx';
+  await descarga.saveAs(xlsx);
+  await admin.locator('input[type=file]').setInputFiles(xlsx);
+  const cambios = admin.getByRole('dialog', { name: 'Cambios en la carta' });
+  await expect(cambios).toContainText('Nada para cambiar todavía');
+  await cambios.getByRole('button', { name: 'Cerrar' }).click();
+
+  // un .csv con un precio distinto y un producto nuevo
+  const csv = ['Nombre;Precio;Categoría', 'Pancho;1800;Panchos', 'Budín;1200;Kiosco'].join('\n');
+  await admin.locator('input[type=file]').setInputFiles({ name: 'cambios.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf-8') });
+  await expect(cambios).toContainText('1 producto cambia · 1 producto nuevo');
+  await cambios.getByRole('button', { name: 'Aplicar' }).click();
+  await expect(status).toContainText('1 producto cambiado, 1 producto agregado');
+  await expect(admin.getByRole('button', { name: /^Precio de Pancho:/ })).toHaveText('$1.800');
+  await expect(admin.getByRole('button', { name: /^Precio de Budín:/ })).toHaveText('$1.200');
+});
+
+test('anular un pedido cobrado anula su cobro, y anular un cobro vuelve a abrir la mesa', async ({ browser }) => {
+  const admin = await createCantina(browser, 'dora.anula@gmail.com', 'Dora Pérez', 'Cantina Anula');
+  await pickPuesto(admin, 'Caja');
+  const main = admin.locator('main');
+  const control = '✔ Control: lo vendido coincide con la plata';
+
+  // venta en caja en efectivo (un pancho que pasa por cocina)
+  await tab(admin, 'Vender');
+  await admin.getByRole('button', { name: /Pancho \$/ }).first().click();
+  await admin.getByRole('button', { name: /Seguir ›/ }).click();
+  const venta = admin.getByRole('dialog', { name: 'Venta' });
+  await venta.getByRole('button', { name: /Efectivo/ }).click();
+  await venta.getByRole('button', { name: 'Cobrar $1.500' }).click();
+  await expect(admin.getByRole('status')).toContainText('Venta D-1: $1.500');
+
+  // se anula el pedido ya cobrado desde la cocina: avisa que el cobro también se anula
+  await switchPuesto(admin, 'Dora', /Cocina \/ Cantina/, true);
+  await admin.locator('article', { hasText: 'D-1' }).getByRole('button', { name: 'Anular' }).click();
+  const anular = admin.getByRole('alertdialog');
+  await expect(anular).toContainText('se anula también el cobro');
+  await anular.getByRole('textbox').fill('se cargó mal');
+  await anular.getByRole('button', { name: 'Anular pedido' }).click();
+  await expect(admin.locator('article', { hasText: 'D-1' })).toHaveCount(0);
+  await switchPuesto(admin, 'Dora', /💰 Caja/, false);
+  await tab(admin, 'Hoy');
+  await expect(main).toContainText('ANULADO');
+  await expect(main).toContainText(control);
+
+  // una mesa con dos pedidos, cobrada
+  await tab(admin, 'Mesas');
+  await admin.getByRole('button', { name: '＋ Nueva mesa' }).click();
+  await admin.getByLabel('Número de mesa').fill('3');
+  await admin.getByRole('button', { name: /Elegir productos/ }).click();
+  await order(admin, ['Pancho']);
+  await admin.getByRole('button', { name: /^Mesa 3/ }).click();
+  await admin.getByRole('button', { name: '＋ Agregar pedido' }).click();
+  await order(admin, ['Pepsi lata'], 'Agregar a la cuenta');
+  await admin.getByRole('button', { name: /^Mesa 3/ }).click();
+  await admin.getByRole('button', { name: /Cobrar \$3\.200 y cerrar/ }).click();
+  await admin.getByRole('dialog', { name: 'Cobrar Mesa 3' }).getByRole('button', { name: 'Cobrar y cerrar Mesa 3' }).click();
+  await expect(admin.getByRole('status')).toContainText('Mesa 3 cerrada: $3.200');
+  await expect(admin.getByRole('button', { name: /^Mesa 3/ })).toHaveCount(0);
+
+  // se anula ese cobro (único que queda activo): la mesa vuelve a aparecer para cobrarla
+  await tab(admin, 'Hoy');
+  await expect(main).toContainText(control);
+  await main.getByRole('button', { name: 'Anular', exact: true }).click();
+  await admin.getByRole('alertdialog').getByRole('button', { name: 'Anular', exact: true }).click();
+  await tab(admin, 'Mesas');
+  await expect(admin.getByRole('button', { name: /^Mesa 3/ })).toBeVisible();
+  await admin.getByRole('button', { name: /^Mesa 3/ }).click();
+  await admin.getByRole('button', { name: /Cobrar \$3\.200 y cerrar/ }).click();
+  await admin.getByRole('dialog', { name: 'Cobrar Mesa 3' }).getByRole('button', { name: 'Cobrar y cerrar Mesa 3' }).click();
+  await expect(admin.getByRole('button', { name: /^Mesa 3/ })).toHaveCount(0);
+  await tab(admin, 'Hoy');
+  await expect(main).toContainText(control);
+});
+
+test('menú público: al mandar el pedido por WhatsApp el carrito queda vacío', async ({ browser }) => {
+  const admin = await createCantina(browser, 'fede.menu@gmail.com', 'Fede Sosa', 'Cantina Menu');
+  await pickPuesto(admin, 'Caja');
+  await tab(admin, 'Más');
+  await admin.getByRole('button', { name: 'Ajustes', exact: true }).click();
+  await admin.getByLabel(/WhatsApp donde reciben pedidos/).fill('11 2233 4455');
+  await admin.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await expect(admin.getByRole('status')).toContainText('Ajustes guardados');
+  const menuUrl = await admin.locator('input[readonly]').inputValue();
+
+  const cliente = await newDevice(browser);
+  await cliente.route('**/wa.me/**', (r) => r.fulfill({ contentType: 'text/html', body: '<h1>WhatsApp</h1>' }));
+  await cliente.goto(menuUrl);
+  await cliente.getByRole('button', { name: 'Agregar Pancho', exact: true }).click();
+  await cliente.getByLabel('Tu nombre').fill('Lola');
+  await cliente.getByRole('button', { name: /Pedir por WhatsApp/ }).click();
+  await cliente.waitForURL(/wa\.me/);
+  await cliente.goto(menuUrl);
+  await expect(cliente.getByRole('heading', { name: 'Cantina Menu' })).toBeVisible({ timeout: 20_000 });
+  await expect(cliente.getByRole('button', { name: 'Agregar Pancho', exact: true })).toBeVisible();
+  await expect(cliente.getByRole('button', { name: /Pedir por WhatsApp/ })).toHaveCount(0);
 });
