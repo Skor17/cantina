@@ -327,9 +327,40 @@ describe('menú', () => {
     await assertFails(owner().doc(P('products/papas3')).set({ ...product, station: 'afuera' }));
     await assertFails(owner().doc(P('products/burger')).delete());
   });
+
+  it('la caja ordena la carta: el orden de las categorías (solo ese dato) y el lugar de cada producto', async () => {
+    await assertSucceeds(caro().doc(`cantinas/${CID}`).update({ catOrder: ['Combos', 'Comida'] }));
+    await assertSucceeds(owner().doc(`cantinas/${CID}`).update({ catOrder: ['Comida'] }));
+    await assertFails(caro().doc(`cantinas/${CID}`).update({ catOrder: ['Combos'], alias: 'otro' }));
+    await assertFails(caro().doc(`cantinas/${CID}`).update({ catOrder: 'Combos' }));
+    await assertFails(lucia().doc(`cantinas/${CID}`).update({ catOrder: ['Combos'] }));
+    await assertSucceeds(caro().doc(P('products/burger')).update({ orden: 2 }));
+    await assertSucceeds(caro().doc(P('products/conlugar')).set({ ...product, name: 'Con lugar', orden: 0 }));
+    await assertFails(caro().doc(P('products/burger')).update({ orden: 'primero' }));
+    await assertFails(caro().doc(P('products/burger')).update({ orden: -1 }));
+    await assertFails(lucia().doc(P('products/burger')).update({ orden: 0 }));
+  });
 });
 
 describe('cobros', () => {
+  it('la caja corrige cómo pagó: anula y vuelve a cobrar en una sola escritura (también de otro día)', async () => {
+    const { received: _vuelto, ...mal } = newPayment({ by: 'caro', byName: 'Caro', jornada: '2026-12-04' });
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().doc(P('payments/mal')).set({ ...mal, received: 10000 });
+    });
+    const db = caro();
+    const b = db.batch();
+    b.update(db.doc(P('payments/mal')), { voidedAt: T + 5, voidedBy: 'caro' });
+    b.set(db.doc(P('payments/bien')), { ...mal, method: 'transferencia', at: T + 5 });
+    await assertSucceeds(b.commit());
+    // el mozo no puede corregir (anular es de la caja)
+    const l = lucia();
+    const b2 = l.batch();
+    b2.update(l.doc(P('payments/bien')), { voidedAt: T + 6, voidedBy: 'lucia' });
+    b2.set(l.doc(P('payments/bien2')), newPayment({ method: 'efectivo' }));
+    await assertFails(b2.commit());
+  });
+
   it('cada uno cobra a su nombre', async () => {
     await assertSucceeds(lucia().doc(P('payments/p2')).set(newPayment()));
     await assertFails(lucia().doc(P('payments/p3')).set(newPayment({ by: 'carla' })));
@@ -364,6 +395,22 @@ describe('cobros', () => {
     await assertFails(caro().doc(P('payments/pay1')).update({ rendidoAt: T + 1, rendidoBy: 'caro' })); // no era a rendir
   });
 
+  it('venta de la Cantina (puesto cocina) con la caja apagada: pedido cerrado + cobro, con el efectivo a rendir', async () => {
+    const caja = { lugar: 'caja', mesa: null, items: [cocaItem], total: 2000, kitchen: false, readyAt: T, deliveredAt: T, done: true, by: 'carla', byName: 'Carla', closedAt: T, closedBy: 'carla' };
+    const pago = newPayment({ orderIds: ['k1'], lugar: 'caja', label: 'Venta C-1', amount: 2000, received: 2000, by: 'carla', byName: 'Carla', aRendir: true });
+    await assertSucceeds(
+      (async () => {
+        const db = carla();
+        const b = db.batch();
+        b.set(db.doc(P('orders/k1')), newOrder({ ...caja, code: 'C-1', seq: 1 }));
+        b.set(db.doc(P('payments/k1')), pago);
+        await b.commit();
+      })(),
+    );
+    await assertFails(caro().doc(P('payments/k1')).update({ rendidoAt: T + 1, rendidoBy: 'carla' })); // la caja confirma a su nombre
+    await assertSucceeds(caro().doc(P('payments/k1')).update({ rendidoAt: T + 1, rendidoBy: 'caro' }));
+  });
+
   it('lo de práctica solo se carga con el modo práctica prendido (no se pueden esconder ventas reales)', async () => {
     await assertFails(lucia().doc(P('orders/pr1')).set(newOrder({ practice: true })));
     await assertFails(lucia().doc(P('payments/pr1')).set(newPayment({ practice: true })));
@@ -393,6 +440,15 @@ describe('toda la plata por la caja (modo por defecto)', () => {
   const byCaro = { by: 'caro', byName: 'Caro' };
   /** Cobro sin algunos campos (la app nunca manda "received" en lo que no es efectivo). */
   const without = (data: Record<string, unknown>, ...keys: string[]) => Object.fromEntries(Object.entries(data).filter(([k]) => !keys.includes(k)));
+
+  it('la Cantina no puede vender con la caja mandando: ni el pedido cerrado ni el cobro', async () => {
+    await cajaManda();
+    const db = carla();
+    const b = db.batch();
+    b.set(db.doc(P('orders/k1')), newOrder({ lugar: 'caja', mesa: null, items: [cocaItem], total: 2000, kitchen: false, readyAt: T, deliveredAt: T, done: true, by: 'carla', byName: 'Carla', closedAt: T, closedBy: 'carla' }));
+    b.set(db.doc(P('payments/k1')), newPayment({ orderIds: ['k1'], lugar: 'caja', amount: 2000, received: 2000, by: 'carla', byName: 'Carla', aRendir: true }));
+    await assertFails(b.commit());
+  });
 
   it('el mozo no cobra ni cierra la mesa; la caja sí', async () => {
     await cajaManda();
@@ -564,6 +620,43 @@ describe('menú público para clientes', () => {
     await assertFails(caro().doc(`publicMenus/${CID}`).set({ ...menu, whatsapp: '5491199999999' })); // otro número
     await assertFails(caro().doc(`publicMenus/${CID}`).set({ ...menu, name: 'Otra cantina' }));
     await assertFails(caro().doc('publicMenus/otra-cantina').set(menu));
+  });
+
+  it('el equipo activo cambia solo el WhatsApp de pedidos (cantina + menú público en el mismo lote)', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().doc(`publicMenus/${CID}`).set(menu);
+    });
+    const cambio = (db: ReturnType<typeof lucia>, wa: string, menuWa = wa) => {
+      const b = db.batch();
+      b.update(db.doc(`cantinas/${CID}`), { whatsapp: wa });
+      b.update(db.doc(`publicMenus/${CID}`), { whatsapp: menuWa });
+      return b.commit();
+    };
+    await assertSucceeds(cambio(carla(), '5493436337165')); // cocina / cantina
+    await assertSucceeds(cambio(lucia(), '5493436337166'));
+    await assertSucceeds(cambio(caro(), '')); // vaciarlo también vale
+    // el menú público tiene que quedar igual que la cantina
+    await assertFails(cambio(carla(), '5493436337165', '5491199999999'));
+    // dígitos nada más, hasta 15
+    await assertFails(cambio(carla(), 'abc'));
+    await assertFails(cambio(carla(), '1234567890123456'));
+    // no pueden tocar el menú público por su cuenta ni otros campos
+    await assertFails(carla().doc(`publicMenus/${CID}`).update({ whatsapp: '5491199999999' }));
+    await assertFails(carla().doc(`publicMenus/${CID}`).update({ name: 'Otra' }));
+    await assertFails(carla().doc(`publicMenus/${CID}`).update({ items: [] }));
+    // no se pueden cambiar otros datos de la cantina, ni junto con el WhatsApp
+    await assertFails(carla().doc(`cantinas/${CID}`).update({ alias: 'mio' }));
+    await assertFails(carla().doc(`cantinas/${CID}`).update({ whatsapp: '5493436337165', alias: 'mio' }));
+    await assertFails(carla().doc(`cantinas/${CID}`).update({ cobraCaja: true }));
+    // desactivados y de afuera, no
+    await assertFails(cambio(pedro(), '5493436337165'));
+    await assertFails(cambio(stranger(), '5493436337165'));
+    await assertFails(stranger().doc(`cantinas/${CID}`).update({ whatsapp: '5493436337165' }));
+  });
+
+  it('si todavía no hay menú público, el equipo igual puede cambiar el WhatsApp de la cantina', async () => {
+    await assertSucceeds(carla().doc(`cantinas/${CID}`).update({ whatsapp: '5493436337165' }));
+    await assertFails(pedro().doc(`cantinas/${CID}`).update({ whatsapp: '5493436337165' }));
   });
 
   it('cualquiera lo lee con el link (sin login), pero nadie puede listar cantinas', async () => {

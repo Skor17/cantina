@@ -1,7 +1,7 @@
 // Stock del día y faltantes. La caja carga cuánto hay hoy de cada producto controlado; la app descuenta
 // lo vendido, avisa cuando quedan pocos y lo marca agotado al llegar a cero.
 import { useState } from 'react';
-import { compareProducts } from '../../domain/categories';
+import { productComparator } from '../../domain/categories';
 import { hhmm } from '../../domain/jornada';
 import { leftover, soldByProduct, stockLines } from '../../domain/stock';
 import { fetchJornada, fetchLastStock, resolveFaltante, setStock } from '../../data/actions';
@@ -11,10 +11,11 @@ import { Btn, Empty, SectionTitle } from '../../ui/kit';
 import { FaltanteSheet } from '../shared/Faltante';
 
 export function Stock() {
-  const { session, me, products, stockDay, orders, faltantes, jornada } = useCantina();
+  const { session, me, products, stockDay, orders, faltantes, jornada, cantina } = useCantina();
   const [faltaOpen, setFaltaOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const lines = stockLines(products, stockDay, orders).sort((a, b) => compareProducts(a.product, b.product));
+  const cmp = productComparator(cantina?.catOrder);
+  const lines = stockLines(products, stockDay, orders).sort((a, b) => cmp(a.product, b.product));
 
   function setAvailable(pid: string, value: string) {
     const n = Number(value.replace(/\D/g, ''));

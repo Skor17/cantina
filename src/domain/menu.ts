@@ -1,6 +1,6 @@
 // La carta: cambiar precios de a muchos (con redondeo), copiarla como texto para otro grupo y pegar una
 // lista (de Excel o de "Copiar el menú").
-import { DEFAULT_CATEGORY, compareProducts, isDrinkCategory, norm } from './categories';
+import { DEFAULT_CATEGORY, categoryList, isDrinkCategory, norm, productComparator } from './categories';
 import { parseMoney } from './money';
 import type { Product } from './types';
 
@@ -22,9 +22,9 @@ export function priceChanges(products: Product[], percent: number, step: number)
 const field = (s: string) => s.replace(/[;\t\r\n]/g, ' ').replace(/ {2,}/g, ' ').trim();
 
 /** El menú como texto (Nombre;Precio;Categoría;cocina|directo;Descripción), para editarlo o pegarlo en otra cantina. */
-export function menuAsText(products: Product[]): string {
+export function menuAsText(products: Product[], order?: readonly string[]): string {
   return [...products]
-    .sort(compareProducts)
+    .sort(productComparator(order))
     .map((p) => [field(p.name), p.price, field(p.cat), p.station, field(p.desc ?? '')].join(';'))
     .join('\n');
 }
@@ -126,7 +126,7 @@ export function mergeCarta(existing: Product[], carta: Array<Omit<Product, 'id'>
 
 export interface ProductChange {
   product: Product;
-  data: Partial<Pick<Product, 'price' | 'cat' | 'station' | 'desc'>>;
+  data: Partial<Pick<Product, 'price' | 'cat' | 'station' | 'desc' | 'orden'>>;
 }
 
 export interface ListMerge {
@@ -171,4 +171,71 @@ export function describeChange(c: ProductChange, fmt: (n: number) => string): st
   if (d.desc !== undefined) parts.push('descripción nueva');
   if (d.cat !== undefined) parts.push(`categoría: ${d.cat}`);
   return parts.join(' · ');
+}
+
+/** Un cambio que se ve en la lista (no solo de lugar en la carta). */
+export const isVisibleChange = (c: ProductChange) => Object.keys(c.data).some((k) => k !== 'orden');
+
+export interface ListOrder {
+  /** Las categorías en el orden de la lista (las que no vinieron, después, como estaban). */
+  cats: string[];
+  /** Lugar de cada producto dentro de su categoría, por nombre. */
+  orden: Map<string, number>;
+}
+
+/**
+ * Si la lista es la carta entera (trae todas las categorías que hay hoy), la carta queda en el orden de la lista:
+ * las categorías en el orden en que aparecen y, dentro de cada una, los productos en el orden de los renglones.
+ * Así "bajar el Excel, mover filas y subirlo" ordena la carta. Una lista parcial (unos precios) no cambia el orden.
+ */
+export function orderFromList(existing: Product[], lines: ParsedLine[], current?: readonly string[]): ListOrder | null {
+  const byName = new Map(existing.map((p) => [key(p.name), p]));
+  const cats: string[] = [];
+  const orden = new Map<string, number>();
+  const count = new Map<string, number>();
+  for (const { product: item, given } of lines) {
+    const k = key(item.name);
+    if (orden.has(k)) continue;
+    const found = byName.get(k);
+    const cat = given.cat || !found ? item.cat : found.cat;
+    if (!cats.includes(cat)) cats.push(cat);
+    const n = count.get(cat) ?? 0;
+    orden.set(k, n);
+    count.set(cat, n + 1);
+  }
+  if (!orden.size) return null;
+  const hoy = new Set(existing.filter((p) => p.active).map((p) => p.cat));
+  if ([...hoy].some((c) => !cats.includes(c))) return null;
+  return { cats: [...cats, ...categoryList(existing, current).filter((c) => !cats.includes(c))], orden };
+}
+
+/** Suma el orden de la lista a los cambios: lo nuevo nace en su lugar y lo que ya está cambia de lugar si hace falta. */
+export function applyListOrder(m: ListMerge, existing: Product[], order: ListOrder): ListMerge {
+  const ordenOf = (name: string) => order.orden.get(key(name));
+  const add = m.add.map((p) => {
+    const o = ordenOf(p.name);
+    return o === undefined ? p : { ...p, orden: o };
+  });
+  const change = new Map(m.change.map((c) => [c.product.id, { product: c.product, data: { ...c.data } }]));
+  for (const p of existing) {
+    const o = ordenOf(p.name);
+    if (o === undefined || o === p.orden) continue;
+    const c = change.get(p.id) ?? { product: p, data: {} };
+    c.data.orden = o;
+    change.set(p.id, c);
+  }
+  return { add, change: [...change.values()] };
+}
+
+/** ¿La lista deja la carta en otro orden que el de ahora? Si queda igual, no hace falta guardar nada del orden. */
+export function changesOrder(existing: Product[], current: readonly string[] | undefined, order: ListOrder, merged: ListMerge): boolean {
+  if (merged.add.length) return true; // lo nuevo va donde está en la lista
+  const active = existing.filter((p) => p.active);
+  const before = [...active].sort(productComparator(current)).map((p) => p.id);
+  const data = new Map(merged.change.map((c) => [c.product.id, c.data]));
+  const after = active
+    .map((p) => ({ ...p, ...data.get(p.id) }))
+    .sort(productComparator(order.cats))
+    .map((p) => p.id);
+  return before.join('|') !== after.join('|');
 }

@@ -1,13 +1,13 @@
 // Tablero de cocina: Nuevos → En preparación → Listos. Solo muestra lo que hay que cocinar (las bebidas
-// y productos "directos" los entrega quien los vende). Pantalla siempre encendida y aviso sonoro.
-import { useEffect, useState } from 'react';
-import { compareProducts } from '../../domain/categories';
+// y productos "directos" los entrega quien los vende). La pantalla siempre encendida y el cartel del sonido
+// los pone el Shell (valen para todos los puestos).
+import { useState } from 'react';
+import { productComparator } from '../../domain/categories';
 import { hhmm, minutesSince } from '../../domain/jornada';
 import { DELIVER_BUTTON, canDeliver, canMarkReady, canStart, canVoid, deliverTarget, isLate, lugarLabel, orderStatus, waitsCoord } from '../../domain/orders';
 import type { Order } from '../../domain/types';
 import { markDelivered, markStage, setProductOut } from '../../data/actions';
 import { useCantina, useNow } from '../../data/store';
-import { audioReady, isSoundOn, keepAwake, setSound, unlockAudio } from '../../lib/alerts';
 import { Btn, Empty, Sheet } from '../../ui/kit';
 import { FaltanteSheet } from '../shared/Faltante';
 import { EnvioLine, askVoid } from '../shared/OrderCard';
@@ -24,13 +24,7 @@ export function Kitchen() {
   const [tab, setTab] = useState<Col>('nuevo');
   const [stockOpen, setStockOpen] = useState(false);
   const [faltaOpen, setFaltaOpen] = useState(false);
-  const [soundOk, setSoundOk] = useState(() => isSoundOn() && audioReady());
   const t = useNow(30_000);
-
-  useEffect(() => {
-    keepAwake(true);
-    return () => keepAwake(false);
-  }, []);
 
   // con coordinación, la cocina ve solo lo que Coordinación ya mandó (en el orden en que lo mandó)
   const waiting = orders.filter((o) => !o.done && waitsCoord(o, cantina)).length;
@@ -45,19 +39,6 @@ export function Kitchen() {
         <div className="mb-2 rounded-2xl bg-bad p-3 font-bold text-white">
           📵 SIN CONEXIÓN — puede haber pedidos que todavía no llegaron. Pedí a los mozos que los canten.
         </div>
-      )}
-      {!soundOk && (
-        <button
-          type="button"
-          onClick={() => {
-            unlockAudio();
-            setSound(true);
-            setSoundOk(true);
-          }}
-          className="mb-2 w-full rounded-2xl bg-yellow-100 p-3 font-bold"
-        >
-          🔕 Sonido apagado · tocá para activar el aviso de pedidos nuevos
-        </button>
       )}
       {waiting > 0 && (
         <p className="mb-2 rounded-2xl bg-blue-50 p-3 font-semibold text-blue">
@@ -158,8 +139,8 @@ function Ticket({ order: o, now: t }: { order: Order; now: number }) {
 }
 
 function StockSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { session, products } = useCantina();
-  const list = products.filter((p) => p.active).sort(compareProducts);
+  const { session, products, cantina } = useCantina();
+  const list = products.filter((p) => p.active).sort(productComparator(cantina?.catOrder));
   return (
     <Sheet open={open} onClose={onClose} title="Agotados">
       <p className="mb-3 text-mut">Tocá un producto para marcarlo agotado (o habilitarlo de nuevo). Los mozos y la caja lo ven al instante.</p>

@@ -1,4 +1,4 @@
-// "Más": reportes y carta (caja y organizadoras); equipo y ajustes (organizadoras).
+// "Más": reportes, carta e historial de pedidos (caja y organizadoras); equipo y ajustes (organizadoras).
 import { useEffect, useState } from 'react';
 import { money, parseMoney } from '../../domain/money';
 import { normalizeWhatsapp } from '../../domain/pedidoLink';
@@ -8,6 +8,7 @@ import { useCantina } from '../../data/store';
 import { notify } from '../../lib/notify';
 import { usePersisted } from '../../lib/usePersisted';
 import { Btn, Field, SectionTitle, inputClass } from '../../ui/kit';
+import { Historial } from '../coordinacion/Historial';
 import { Menu } from './Menu';
 import { Reportes } from './Reportes';
 import { Team } from './Team';
@@ -16,6 +17,7 @@ import { askConfirm } from '../../lib/ask';
 const TABS = [
   { id: 'reportes', label: 'Reportes', admin: false },
   { id: 'menu', label: 'Carta', admin: false },
+  { id: 'historial', label: 'Historial', admin: false },
   { id: 'equipo', label: 'Equipo', admin: true },
   { id: 'ajustes', label: 'Ajustes', admin: true },
 ] as const;
@@ -45,13 +47,14 @@ export function Mas() {
       )}
       <div className="mb-3 grid gap-1 rounded-2xl bg-white p-1" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
         {tabs.map((t) => (
-          <button key={t.id} type="button" onClick={() => setTab(t.id)} className={`rounded-xl py-2 text-sm font-bold ${tab === t.id ? 'bg-ink text-white' : 'text-mut'}`}>
+          <button key={t.id} type="button" onClick={() => setTab(t.id)} className={`min-w-0 truncate rounded-xl px-0.5 py-2 text-xs font-bold sm:text-sm ${tab === t.id ? 'bg-ink text-white' : 'text-mut'}`}>
             {t.label}
           </button>
         ))}
       </div>
       {tab === 'reportes' && <Reportes />}
       {tab === 'menu' && <Menu />}
+      {tab === 'historial' && <Historial cobrar />}
       {tab === 'equipo' && <Team />}
       {tab === 'ajustes' && <Settings />}
     </div>

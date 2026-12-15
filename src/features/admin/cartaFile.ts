@@ -1,16 +1,17 @@
 // La carta en un archivo de la compu: bajarla en Excel y leer un Excel (o texto) para subirla.
 // Las dos librerías/recursos se cargan recién al usarlos. Para leer .xlsx no hace falta ninguna librería:
 // es un zip con XML adentro y el navegador sabe descomprimirlo.
-import { compareProducts } from '../../domain/categories';
+import { productComparator } from '../../domain/categories';
 import { delimitedToText, rowsToText } from '../../domain/menu';
 import type { Product } from '../../domain/types';
 
-export async function downloadCarta(products: Product[], cantinaName: string) {
+/** El Excel sale en el orden de la carta: moviendo filas y subiéndolo, se cambia el orden. */
+export async function downloadCarta(products: Product[], cantinaName: string, order?: readonly string[]) {
   const { default: writeExcelFile } = await import('write-excel-file/browser');
   const head = ['Nombre', 'Precio', 'Categoría', 'Dónde (cocina o directo)', 'Descripción'].map((value) => ({ value, fontWeight: 'bold' as const }));
   const rows = [...products]
     .filter((p) => p.active)
-    .sort(compareProducts)
+    .sort(productComparator(order))
     .map((p) => [p.name, p.price, p.cat, p.station, p.desc ?? '']);
   const fecha = new Date().toISOString().slice(0, 10);
   const nombre = cantinaName.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w]+/g, '_').replace(/^_+|_+$/g, '') || 'cantina';

@@ -78,6 +78,7 @@ const STEPS: Record<Puesto, Array<[string, ReactNode]>> = {
     ['🧾', <><b>Cuentas pedidas</b>: las mesas que pidieron la cuenta. Avisale a la caja.</>],
     ['📦', <><b>Encargues</b>: pedidos para retirar (hoy o de días anteriores).</>],
     ['🍽️', <>También podés cargar pedidos desde <b>Mesas</b>: los tuyos van directo a cocina.</>],
+    ['🕘', <>En <b>Historial</b> (abajo) están todos los pedidos del día y lo que pasó con cada uno, con la hora: quién lo tomó, cuándo salió de cocina, a quién se entregó, cómo se cobró y si se anuló. Buscá por mesa, cliente o mozo; con ◀ ▶ ves otros días. Sirve si hay un reclamo.</>],
   ],
   mesas: [
     ['🪑', <>Cuando se sienta gente, tocá <b>＋ Nueva mesa</b> y poné el número de la mesa.</>],
@@ -89,11 +90,13 @@ const STEPS: Record<Puesto, Array<[string, ReactNode]>> = {
     ['📒', <>En <b>Mi caja</b> ves lo que cobraste y cuánta plata le tenés que dar a la caja. Se la das a la caja y ella la confirma (queda "✓ rendido").</>],
   ],
   cocina: [
-    ['🔔', <>Los pedidos aparecen solos y suenan. Si dice "Sonido apagado", tocá ese cartel una vez.</>],
+    ['🔔', <>Los pedidos aparecen solos y suenan. Si arriba aparece un cartel amarillo de sonido, tocalo una vez.</>],
     ['🔥', <>Tocá <b>Empezar</b> cuando lo arrancás (es opcional) y <b>Listo ✔</b> cuando está para llevar: al mozo le suena.</>],
     ['📝', <>Las notas en amarillo son pedidos especiales ("sin cebolla").</>],
     ['🚫', <>¿Se terminó algo? <b>Agotados</b> y tocá el producto: deja de aparecer para pedir.</>],
     ['🧊', <>¿Falta hielo, pan, gas? <b>Avisar faltante</b> y le llega a la caja.</>],
+    ['🛒', <>En la solapa <b>Cantina</b> (abajo) vendés lo del mostrador: tocá los productos, <b>Seguir</b> y cobrá (o <b>Encargue / retirar</b> para un pedido a nombre de alguien). Si el WhatsApp de pedidos está en este celular, tocá el link del mensaje (o <b>📋 Pegar pedido de WhatsApp</b>) y el pedido se carga solo. Solo se ve si la cantina te deja cobrar. Arriba, <b>📲 WhatsApp de pedidos</b>: cambiá el número si cambia el celular del mostrador.</>],
+    ['💵', <>En <b>Mi caja</b> ves lo que cobraste. El efectivo se lo das a la Caja y ella lo confirma (queda "✓ rendido").</>],
   ],
   caja: [
     ['🛒', <><b>Vender</b>: tocá los productos. <b>Paga ahora</b> para una venta directa (una botella de agua), o <b>Encargue / retirar</b> para un pedido a nombre de alguien (podés poner para cuándo). Si es para llevar a la casa, elegí <b>🛵 Envío a domicilio</b> y poné dirección y teléfono.</>],
@@ -104,8 +107,9 @@ const STEPS: Record<Puesto, Array<[string, ReactNode]>> = {
     ['📲', <>Los pedidos para retirar o con envío aparecen arriba en "Vender": cuando están listos, <b>Avisar</b> le manda un WhatsApp al cliente (si tiene teléfono, se abre directo su chat) y <b>Cobrar</b> cuando lo retira.</>],
     ['🍽️', <>En <b>Mesas</b> ves todas las mesas abiertas y podés cobrar cualquiera.</>],
     ['💰', <>En <b>Hoy</b>: cuánto se cobró, el efectivo que tienen los mozos (cuando te lo dan, contalo y tocá <b>Recibí</b>), los gastos (anotalos), y las transferencias para marcar cuando llegan.</>],
+    ['✏️', <>¿Se cargó mal cómo pagó (efectivo y era transferencia)? En <b>Hoy › Cobros</b> tocá <b>Corregir</b> y elegí cómo pagó. Lo que quede sin cobrar aparece en Hoy: tocalo para cobrarlo. Si es de otro día: <b>Más › Historial</b>.</>],
     ['🔒', <>Al final del día: <b>Hoy › Cerrar la caja</b>, contá el efectivo y te dice si cierra.</>],
-    ['📦', <>En <b>Stock</b> cargás cuánto hay de lo que se controla y ves los faltantes. En <b>Más</b>: reportes y la carta (precios).</>],
+    ['📦', <>En <b>Stock</b> cargás cuánto hay de lo que se controla y ves los faltantes. En <b>Más</b>: reportes, la carta (precios y el orden) y el historial de pedidos.</>],
   ],
 };
 
@@ -133,6 +137,10 @@ export function HelpSheet({ open, onClose, puesto, mozoCobra = false }: { open: 
       <div className="mt-3 rounded-2xl bg-yellow-50 p-3 text-sm">
         <b>¿Se cortó la señal?</b> Seguí trabajando: todo se guarda en el celular y se manda solo cuando vuelve. Arriba dice cuántas cosas faltan
         subir. Mientras tanto la cocina no recibe los pedidos nuevos: usá <b>Mostrar</b> o decilo en voz alta.
+      </div>
+      <div className="mt-3 rounded-2xl bg-yellow-50 p-3 text-sm">
+        <b>¿No suenan los avisos?</b> Tocá tu nombre arriba › <b>🔊 Probar el sonido</b>. Si no se escucha, subí el volumen del celular. Con la
+        pantalla apagada o en otra app el celular no puede sonar: dejá la app abierta.
       </div>
       <Btn big className="mt-3" onClick={onClose}>
         Entendido

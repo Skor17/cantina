@@ -10,12 +10,12 @@ import {
 } from 'firebase/firestore';
 import { lugarLabel } from '../domain/orders';
 import { MENU_TEMPLATE } from '../domain/template';
-import type { DaySummary } from '../domain/reports';
+import { summarizeDay, type DaySummary } from '../domain/reports';
 import type { Gasto, Lugar, Order, PayMethod, Payment, Product, Role, Staff, StockDay, Station } from '../domain/types';
 import type { Debt } from '../domain/payments';
 import { now } from '../lib/clock';
 import { notify } from '../lib/notify';
-import { toCantina, toOrder, toPayment, toResumen, toStockDay, type Cierre, type Resumen } from './converters';
+import { toCantina, toGasto, toOrder, toPayment, toResumen, toStockDay, type Cierre, type Resumen } from './converters';
 import { auth, db } from './firebase';
 import type { Session } from './session';
 
@@ -337,7 +337,8 @@ export function debtQueries(cid: string): [Query, Query] {
  * Cobrar y cerrar una mesa: los cobros y el cierre de todos sus pedidos van juntos (todo o nada).
  * Si mientras tanto alguien cerró la misma mesa desde otro celular, no se cobra dos veces: falla entero.
  */
-export function closeTab(cid: string, input: { jornada: string; orderIds: string[]; label: string; lugar: Lugar; parts: PaymentPart[]; by: Who; practice?: boolean; aRendir?: boolean; alreadyClosed?: string[] }): void {
+/** Devuelve cuándo quedó guardado (sin señal, recién cuando vuelve); los errores ya se avisan solos. */
+export function closeTab(cid: string, input: { jornada: string; orderIds: string[]; label: string; lugar: Lugar; parts: PaymentPart[]; by: Who; practice?: boolean; aRendir?: boolean; alreadyClosed?: string[] }): Promise<void> {
   const batch = writeBatch(db);
   const at = now();
   for (const part of input.parts) {
@@ -349,21 +350,71 @@ export function closeTab(cid: string, input: { jornada: string; orderIds: string
   // los pedidos que ya estaban cerrados (mesa que volvió a cobrarse tras anular un cobro) no se tocan:
   // closedAt se escribe una sola vez
   for (const id of input.orderIds) if (!input.alreadyClosed?.includes(id)) batch.update(ref(cid, 'orders', id), { closedAt: at, closedBy: input.by.id });
-  background(batch.commit(), `cerrar ${input.label}`);
+  const commit = batch.commit();
+  background(commit, `cerrar ${input.label}`);
+  return commit.then(
+    () => undefined,
+    () => undefined,
+  );
 }
 
-/** Venta directa en la caja: el pedido nace cobrado y cerrado, con su cobro, en una sola escritura. */
-export function cajaSale(cid: string, order: Omit<Order, 'id'>, parts: PaymentPart[], by: Who): string {
+/** Venta directa en la caja: el pedido nace cobrado y cerrado, con su cobro, en una sola escritura. `aRendir`: el efectivo lo cobra alguien que no es la caja. */
+export function cajaSale(cid: string, order: Omit<Order, 'id'>, parts: PaymentPart[], by: Who, aRendir = false): string {
   const batch = writeBatch(db);
   const orderRef = doc(col(cid, 'orders'));
   batch.set(orderRef, order);
-  for (const part of parts) batch.set(doc(col(cid, 'payments')), paymentDoc(order.jornada, [orderRef.id], lugarLabel(order), 'caja', part, by, order.sentAt, order.practice));
+  for (const part of parts) {
+    const p = paymentDoc(order.jornada, [orderRef.id], lugarLabel(order), 'caja', part, by, order.sentAt, order.practice);
+    // fuera de la caja (la Cantina), el efectivo hay que rendirlo a la caja
+    if (aRendir && part.method === 'efectivo') p.aRendir = true;
+    batch.set(doc(col(cid, 'payments')), p);
+  }
   background(batch.commit(), `registrar la venta ${order.code}`);
   return orderRef.id;
 }
 
 export function voidPayment(cid: string, paymentId: string, staffId: string): void {
   background(updateDoc(ref(cid, 'payments', paymentId), { voidedAt: now(), voidedBy: staffId }), 'anular el cobro');
+}
+
+/**
+ * Se cargó mal cómo pagó (ej. efectivo y era transferencia): en una sola escritura se anula ese cobro y queda
+ * uno nuevo, igual pero con el medio correcto, a nombre de quien lo corrige (la caja). Mismo día y mismos
+ * pedidos: la venta nunca queda "sin cobrar" en el medio.
+ */
+export function changePaymentMethod(cid: string, p: Payment, method: PayMethod, by: Who): void {
+  const batch = writeBatch(db);
+  const at = now();
+  batch.update(ref(cid, 'payments', p.id), { voidedAt: at, voidedBy: by.id });
+  const fixed = paymentDoc(p.jornada, p.orderIds, p.label, p.lugar, { amount: p.amount, method }, by, at, p.practice === true);
+  if (p.deuda) fixed.deuda = p.deuda;
+  batch.set(doc(col(cid, 'payments')), fixed);
+  background(batch.commit(), `corregir el cobro de ${p.label}`);
+}
+
+/** Todos los cobros (también los anulados) que incluyen alguno de estos pedidos, de cualquier día. */
+export async function fetchPaymentsOfOrders(cid: string, orderIds: string[]): Promise<Payment[]> {
+  const found = new Map<string, Payment>();
+  for (let i = 0; i < orderIds.length; i += 30) {
+    const snap = await getDocs(query(col(cid, 'payments'), where('orderIds', 'array-contains-any', orderIds.slice(i, i + 30))));
+    for (const d of snap.docs) {
+      const p = toPayment(d.id, d.data());
+      if (p) found.set(p.id, p);
+    }
+  }
+  return [...found.values()];
+}
+
+/** Gastos de una jornada (solo la caja los puede leer). */
+export async function fetchGastos(cid: string, jornada: string): Promise<Gasto[]> {
+  const snap = await getDocs(query(col(cid, 'gastos'), where('jornada', '==', jornada)));
+  return snap.docs.map((d) => toGasto(d.id, d.data())).filter((x) => x !== null);
+}
+
+/** Vuelve a calcular el resumen de un día pasado (después de cobrar algo de ese día). Mantiene el cierre de caja. */
+export async function refreshResumen(cid: string, jornada: string): Promise<void> {
+  const [{ orders, payments }, gastos] = await Promise.all([fetchJornada(cid, jornada), fetchGastos(cid, jornada)]);
+  if (orders.length) saveResumen(cid, summarizeDay(jornada, orders, payments, gastos));
 }
 
 /** La caja vio la transferencia / el pago de MP acreditado en la cuenta. */
@@ -469,7 +520,7 @@ export function updatePrices(cid: string, changes: Array<{ id: string; price: nu
 /** Cambia precio, categoría, lugar y/o descripción de varios productos de una vez (pegar lista). */
 export function updateProducts(
   cid: string,
-  changes: Array<{ id: string; data: Partial<{ price: number; cat: string; station: Station; desc: string }> }>,
+  changes: Array<{ id: string; data: Partial<{ price: number; cat: string; station: Station; desc: string; orden: number }> }>,
 ): void {
   for (let i = 0; i < changes.length; i += 400) {
     const batch = writeBatch(db);
@@ -479,10 +530,26 @@ export function updateProducts(
 }
 
 /** Cambia el nombre de una categoría en todos sus productos. */
-export function renameCategory(cid: string, productIds: string[], cat: string): void {
+/** `catOrder`: el orden de categorías con el nombre nuevo (si la carta tiene un orden elegido), en la misma escritura. */
+export function renameCategory(cid: string, productIds: string[], cat: string, catOrder?: string[]): void {
   const batch = writeBatch(db);
   for (const id of productIds) batch.update(ref(cid, 'products', id), { cat: cat.trim().slice(0, 40) });
+  if (catOrder) batch.update(doc(db, 'cantinas', cid), { catOrder });
   background(batch.commit(), 'cambiar el nombre de la categoría');
+}
+
+/** El orden de las categorías de la carta (lo cambia la caja). */
+export function setCatOrder(cid: string, catOrder: string[]): void {
+  background(updateDoc(doc(db, 'cantinas', cid), { catOrder: catOrder.slice(0, 200) }), 'cambiar el orden de la carta');
+}
+
+/** El lugar de cada producto dentro de su categoría. */
+export function setProductOrder(cid: string, changes: Array<{ id: string; orden: number }>): void {
+  for (let i = 0; i < changes.length; i += 400) {
+    const batch = writeBatch(db);
+    for (const c of changes.slice(i, i + 400)) batch.update(ref(cid, 'products', c.id), { orden: c.orden });
+    background(batch.commit(), 'cambiar el orden de la carta');
+  }
 }
 
 /** Menú para clientes (se lee sin login con el link). Solo nombre, precio, categoría y agotado. */
@@ -575,6 +642,24 @@ export function saveSettings(
   s: Partial<{ name: string; alias: string; goal: number; kitchenScreen: boolean; whatsapp: string; practice: boolean; cobraCaja: boolean; coordina: boolean }>,
 ): void {
   background(updateDoc(doc(db, 'cantinas', cid), s), 'guardar los ajustes');
+}
+
+/**
+ * Cambia solo el WhatsApp de pedidos (lo puede hacer cualquiera del equipo, p. ej. la Cantina). También lo
+ * actualiza en el menú público, así la carta de los clientes usa el número nuevo aunque no haya una caja abierta.
+ */
+export async function saveWhatsapp(cid: string, whatsapp: string): Promise<void> {
+  const wa = whatsapp.replace(/\D/g, '').slice(0, 15);
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'cantinas', cid), { whatsapp: wa });
+  let hasMenu = false;
+  try {
+    hasMenu = (await getDoc(doc(db, 'publicMenus', cid))).exists();
+  } catch {
+    // sin señal y sin copia: se actualiza la cantina y la caja republica la carta cuando pueda
+  }
+  if (hasMenu) batch.update(doc(db, 'publicMenus', cid), { whatsapp: wa });
+  background(batch.commit(), 'guardar el WhatsApp de pedidos');
 }
 
 // ---------------------------------------------------------------- registro de cortes y errores

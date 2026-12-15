@@ -80,6 +80,14 @@ service cloud.firestore {
         && isName(incoming().name, 60) && isNum(incoming().goal) && incoming().goal >= 0
         && isText(incoming().alias, 80)
         && validCantinaOptions();
+      // el WhatsApp de pedidos (solo ese dato) lo puede cambiar cualquiera del equipo activo (p. ej. la Cantina)
+      allow update: if isActiveMember(cid)
+        && changedKeys().hasOnly(['whatsapp']) && changedKeys().hasAll(['whatsapp'])
+        && incoming().whatsapp is string && incoming().whatsapp.matches('^[0-9]{0,15}$');
+      // el orden de las categorías de la carta (solo ese dato) lo cambia quien edita la carta: la caja
+      allow update: if isCaja(cid)
+        && changedKeys().hasOnly(['catOrder']) && changedKeys().hasAll(['catOrder'])
+        && incoming().catOrder is list && incoming().catOrder.size() <= 200;
       allow delete: if false;
 
       // ---------- dispositivos unidos ----------
@@ -253,6 +261,11 @@ service cloud.firestore {
         && incoming().whatsapp == get(cantinaDoc(cid)).data.get('whatsapp', '')
         && incoming().items is list && incoming().items.size() <= 300
         && isTime(incoming().updatedAt);
+      // cambio de número desde el equipo: solo el WhatsApp, y igual al que va a quedar en la cantina (mismo lote)
+      allow update: if isActiveMember(cid)
+        && changedKeys().hasOnly(['whatsapp'])
+        && incoming().whatsapp is string
+        && incoming().whatsapp == getAfter(cantinaDoc(cid)).data.get('whatsapp', '');
       allow delete: if false;
     }
 
@@ -295,9 +308,11 @@ service cloud.firestore {
     function validProduct() {
       let d = incoming();
       return d.keys().hasAll(['name', 'price', 'cat', 'station', 'stock', 'out', 'active'])
-        && d.keys().hasOnly(['name', 'desc', 'price', 'cat', 'station', 'stock', 'out', 'active'])
+        && d.keys().hasOnly(['name', 'desc', 'price', 'cat', 'station', 'stock', 'out', 'active', 'orden'])
         && isName(d.name, 60) && isNum(d.price) && d.price >= 0 && d.price <= 10000000
         && (!('desc' in d) || isText(d.desc, 120))
+        // lugar dentro de su categoría en la carta
+        && (!('orden' in d) || (isNum(d.orden) && d.orden >= 0 && d.orden <= 10000))
         && isText(d.cat, 40) && d.station in ['cocina', 'directo']
         && d.stock is bool && d.out is bool && d.active is bool;
     }

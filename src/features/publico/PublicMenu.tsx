@@ -2,7 +2,7 @@
 // mandan por WhatsApp ya escrito. No guarda nada en la base: solo lee el menú que publica la caja.
 import { doc, onSnapshot, type DocumentData } from 'firebase/firestore';
 import { useEffect, useMemo, useState } from 'react';
-import { DEFAULT_CATEGORY, compareCategories } from '../../domain/categories';
+import { DEFAULT_CATEGORY } from '../../domain/categories';
 import { money } from '../../domain/money';
 import { encodePedido, pedidoMessage } from '../../domain/pedidoLink';
 import { db } from '../../data/firebase';
@@ -52,9 +52,10 @@ export function PublicMenu({ cid }: { cid: string }) {
 
   const groups = useMemo(() => {
     if (!menu || menu === 'missing') return [];
+    // las categorías en el orden en que vienen: la caja publica la carta ya ordenada (como la eligieron)
     const by = new Map<string, MenuItem[]>();
     for (const it of menu.items) by.set(it.c, [...(by.get(it.c) ?? []), it]);
-    return [...by.entries()].sort(([a], [b]) => compareCategories(a, b));
+    return [...by.entries()];
   }, [menu]);
 
   if (menu === null) return <Center>Cargando la carta…</Center>;

@@ -5,6 +5,8 @@
 //   le avisa por WhatsApp cuando está listo. Los encargues sin cobrar de otros días siguen en la lista.
 // Además, "Ingreso extra": plata que no es de la carta (la recaudación de la pileta, por ejemplo), que también
 // entra solo por la caja.
+// Con la prop `cantina` (solapa "Cantina" del puesto Cocina / Cantina) es lo mismo, menos "Ingreso extra"
+// (la plata de la pileta y otros ingresos entra solo por la caja). El WhatsApp de pedidos atiende en la Cantina.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { hhmm } from '../../domain/jornada';
 import { money } from '../../domain/money';
@@ -32,10 +34,11 @@ import { TableView, avisarListo } from '../mesas/TableView';
 import { CartLines } from '../shared/Cart';
 import { MenuPicker } from '../shared/MenuPicker';
 import { PayPanel } from '../shared/PayPanel';
+import { WhatsappPedidos } from '../shared/WhatsappPedidos';
 import { askConfirm } from '../../lib/ask';
 
-export function Venta() {
-  const { session, me, products, productsById, cantina, tabs } = useCantina();
+export function Venta({ cantina: modoCantina = false }: { cantina?: boolean }) {
+  const { session, me, products, productsById, cantina, tabs, puesto } = useCantina();
   const [cart, setCart] = usePersisted<CartLine[]>(`cantina-venta-${session.cid}`, []);
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<'ahora' | 'retirar'>('ahora');
@@ -103,7 +106,8 @@ export function Venta() {
     if (!me) return;
     const order = build(cart, 'caja', null, name.trim().slice(0, 40) || null, '');
     if (!order) return;
-    cajaSale(session.cid, order, parts, me);
+    // fuera del puesto de caja (la Cantina), el efectivo hay que rendirlo a la caja
+    cajaSale(session.cid, order, parts, me, puesto !== 'caja');
     const cash = parts.find((p) => p.method === 'efectivo');
     const change = cash?.received ? changeFor(cash.amount, cash.received) : 0;
     notify(`✔ Venta ${order.code}: ${money(order.total)}${change ? ` · vuelto ${money(change)}` : ''}${order.kitchen ? ' · pedido a cocina' : ''}`, 'ok');
@@ -125,16 +129,19 @@ export function Venta() {
     <div className="pb-28">
       <ParaRetirar onCobrar={setOpenTab} />
       <div className="mb-3 grid grid-cols-2 gap-2">
-        <Btn variant="ghost" onClick={() => setExtra(true)}>
-          🏊 Ingreso extra (pileta…)
-        </Btn>
+        {!modoCantina && (
+          <Btn variant="ghost" onClick={() => setExtra(true)}>
+            🏊 Ingreso extra (pileta…)
+          </Btn>
+        )}
         {cantina?.whatsapp && (
           <Btn variant="ghost" onClick={() => setPasting(true)}>
             📋 Pegar pedido de WhatsApp
           </Btn>
         )}
+        {modoCantina && <WhatsappPedidos />}
       </div>
-      {extra && <ExtraSheet onClose={() => setExtra(false)} />}
+      {!modoCantina && extra && <ExtraSheet onClose={() => setExtra(false)} />}
       <PasteSheet open={pasting} onClose={() => setPasting(false)} />
       <MenuPicker id="venta" qty={qtyByProduct(cart)} onAdd={(p) => setCart((c) => toggleInCart(c, p.id))} stickyTop="top-[3.6rem]" />
       {count > 0 && (

@@ -77,12 +77,21 @@ derecha) → **❓ Cómo se usa**.
 2. **Listos para entregar**: lo que la cocina terminó. Cuando se la das al mozo, **Se lo di al mozo** (así el mozo ve que ya la tiene y quién se la dio). Para retirar o envío: **Entregado al cliente**.
 3. **En cocina**, **Cuentas pedidas** y **Encargues**: para tener todo a la vista.
 4. Lo que cargás vos (desde **Mesas**) va directo a cocina.
+5. **🕘 Historial** (abajo): todos los pedidos del día y lo que pasó con cada uno, con la hora: quién lo tomó,
+   cuándo salió de cocina, a quién se entregó, cómo se cobró y si se anuló (quién y por qué). Buscá por mesa,
+   cliente, mozo o producto; con ◀ ▶ ves otros días. Sirve para responder un reclamo.
 
 ### 🍳 Cocina / Cantina
-1. Los pedidos aparecen solos y **suenan**. Si dice "Sonido apagado", tocá el cartel una vez.
+1. Los pedidos aparecen solos y **suenan**. Si arriba aparece un cartel amarillo de sonido, tocalo una vez.
 2. **Empezar** cuando lo arrancás (opcional) y **Listo ✔** cuando está: al mozo le suena.
 3. ¿Se terminó algo? **Agotados** → tocá el producto (deja de aparecer para pedir).
 4. ¿Falta hielo, pan, gas? **Avisar faltante** y le llega a la caja.
+5. Solapa **🛒 Cantina** (solo en este puesto, y solo si la cantina deja cobrar a quien no es la Caja): vendés lo del
+   mostrador (tocá los productos, **Seguir** y cobrá; también encargues y envíos). Los pedidos que llegan por el
+   WhatsApp de la cantina se cargan acá (tocá el link del mensaje o **📋 Pegar pedido de WhatsApp**). No ves nada de la Caja: ni Hoy, ni Anotados, ni Stock.
+   Arriba, al lado de "Pegar pedido de WhatsApp", está **📲 WhatsApp de pedidos**: el número adonde les llega a los clientes el pedido que arman con la carta (QR). Si cambia el celular del mostrador, cargá el nuevo y tocá **Guardar** (con **Probar** ves que abra el chat correcto).
+6. Solapa **💵 Mi caja**: lo que cobraste. El efectivo se lo das a la Caja y ella lo confirma en **Hoy › Efectivo
+   para recibir (mozos y cantina)**.
 
 > **¿La cocina no tiene celular o tablet?** No pasa nada: en Más › Ajustes destildá "La cocina usa la app". Los
 > pedidos van directo a la cuenta de la mesa y el mozo le avisa a la cocina (con **Mostrar** le enseña el pedido
@@ -134,7 +143,11 @@ Lo hace la organizadora o quien está en la caja, en **Más › Carta**. Los cam
   el precio. Para un combo nuevo: **+ Agregar acá** en "Combos para llevar".
 - **Para cambiar la carta**: **📥 Bajar la carta en Excel** → editala en la compu → **📂 Subir la carta (Excel)**.
   Te muestra los cambios y recién aplica cuando confirmás. Solo cambia lo que modificaste y agrega lo nuevo;
-  nunca borra nada. Así podés guardar la carta de toda la temporada en un archivo tuyo.
+  nunca borra nada. Así podés guardar la carta de toda la temporada en un archivo tuyo. Si el archivo trae la
+  carta entera, la carta queda **en el orden de las filas** (mové filas en el Excel para cambiar el orden).
+- **Cambiar el orden** (por ejemplo, los combos arriba de todo): **↕ Cambiar el orden de la carta**. Con **▲ ▼**
+  movés una categoría y con **⤒** la ponés primera; tocando el nombre de una categoría ordenás sus productos.
+  Así la ven los mozos, la caja y los clientes en el QR. Lo nuevo que se agrega va al final de su categoría.
 - **📋 Cargar la carta Grupo Uno 2026/27**: solo aparece cuando la cantina todavía no tiene productos (primera vez).
 - **Bebidas opcionales** (Red Bull, Campari…): están en "Sacados de la carta". Tocá **Volver a poner** para
   venderlas.
@@ -151,8 +164,8 @@ Lo hace la organizadora o quien está en la caja, en **Más › Carta**. Los cam
 
 ## 5. Al final de la noche (caja)
 
-1. Cobrá las mesas y los pedidos que queden (en **Hoy** se ven los que faltan). Lo que no se pueda cobrar,
-   **A cuenta** con nombre y teléfono.
+1. Cobrá las mesas y los pedidos que queden: en **Hoy › Mesas y pedidos sin cobrar**, tocá cada uno para
+   cobrarlo. Lo que no se pueda cobrar, **A cuenta** con nombre y teléfono.
 2. Revisá las transferencias (**Llegó ✓**).
 3. Mirá el **Control** en **Hoy**: tiene que decir ✔. Si no coincide, hay un cobro de más o de menos.
 4. **Hoy › 🔒 Cerrar la caja del día**: poné con cuánto cambio empezaron y contá el efectivo. La app te dice si
@@ -183,10 +196,18 @@ En **Más › Reportes** están el día, la semana, el mes y toda la temporada, 
   sus celulares al instante.
 - **Una tablet o un celular que usan varias personas.** Al terminar, tocá tu nombre → **Salir**: se borra todo
   lo de la app en ese aparato y la próxima persona entra con su link.
-- **No suena cuando llega un pedido.** Tocá el cartel "Sonido apagado" (los celulares no dejan sonar hasta que
-  tocás la pantalla una vez) y fijate que el celular no esté en silencio.
+- **No suenan los avisos** (pedido nuevo, listo, piden la cuenta, un mozo cobró, la Caja recibió tu efectivo).
+  Tocá tu nombre arriba → **🔊 Probar el sonido**. Si no se escucha, subí el volumen del celular (el de música /
+  multimedia). Si arriba aparece un cartel amarillo de sonido, tocalo (los celulares no dejan sonar hasta que
+  tocás la pantalla). Con la pantalla apagada o en otra app el celular no puede sonar: en Cocina, Coordinación y
+  Caja la pantalla queda siempre prendida mientras la app está abierta (se cambia tocando tu nombre).
 - **Me equivoqué en un pedido o un cobro.** Nada se borra: se **anula** (en la mesa o en Hoy › Cobros) y queda
   registrado.
+- **Se cargó mal cómo pagó** (por ejemplo, efectivo y era transferencia). **Hoy › Cobros** → **Corregir** en ese
+  cobro → **Fue por transferencia** (o en efectivo). Se cambia en un paso: mismo monto y mismo día. Si en cambio
+  se anuló el cobro, la venta queda en **Hoy › Mesas y pedidos sin cobrar**: tocala para cobrarla de nuevo.
+- **Quedó algo sin cobrar de otro día.** **Más › Historial** → con ◀ andá a ese día → tocá el pedido (dice "Sin
+  cobrar") → **Cobrar**. El cobro queda en el día de la venta, así las cuentas de ese día dan bien.
 - **Aparece "Hay una versión nueva".** Tocá **Actualizar** cuando no estés en medio de un pedido.
 - **El año que viene u otro grupo.** La nueva organizadora entra con su Google y crea su propia cantina (los
   datos de cada cantina están separados). Para no cargar la carta de nuevo, usen **Copiar la carta**.

@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { formatJornada, jornadasBetween, monthStart, shiftJornada, shortJornada } from '../../domain/jornada';
 import { money } from '../../domain/money';
 import { aggregate, controlDiff, summarizeDay, type DaySummary, type RangeSummary } from '../../domain/reports';
-import { fetchJornada, fetchResumenes, saveResumen } from '../../data/actions';
+import { fetchResumenes, refreshResumen } from '../../data/actions';
 import type { Resumen } from '../../data/converters';
 import { useCantina } from '../../data/store';
 import { notify } from '../../lib/notify';
@@ -50,8 +50,7 @@ export async function ensureResumenes(cid: string, today: string): Promise<void>
   const have = new Set((await fetchResumenes(cid, from, yesterday)).map((r) => r.jornada));
   for (const j of jornadasBetween(from, yesterday)) {
     if (have.has(j)) continue;
-    const { orders, payments } = await fetchJornada(cid, j);
-    if (orders.length) saveResumen(cid, summarizeDay(j, orders, payments));
+    await refreshResumen(cid, j); // (con los gastos del día: antes quedaban en 0)
   }
   writeJSON(key, yesterday);
 }
@@ -97,10 +96,7 @@ export function Reportes() {
     setBusy(true);
     try {
       const list = jornadasBetween(range.from, shiftJornada(jornada, -1) < range.to ? shiftJornada(jornada, -1) : range.to).slice(-62);
-      for (const j of list) {
-        const { orders: o, payments: p } = await fetchJornada(session.cid, j);
-        if (o.length) saveResumen(session.cid, summarizeDay(j, o, p));
-      }
+      for (const j of list) await refreshResumen(session.cid, j); // mantiene el cierre de caja y cuenta los gastos
       setSaved(await fetchResumenes(session.cid, range.from, range.to));
       notify('✔ Reportes recalculados', 'ok');
     } catch {

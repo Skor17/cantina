@@ -20,6 +20,7 @@ export function toCantina(id: string, d: DocumentData | undefined): Cantina | nu
     kitchenScreen: d.kitchenScreen !== false, whatsapp: str(d.whatsapp).replace(/\D/g, ''), practice: d.practice === true,
     // en el Poli la plata entra solo por la caja: si la cantina no lo dice, es así
     cobraCaja: d.cobraCaja !== false, coordina: d.coordina === true,
+    ...(Array.isArray(d.catOrder) ? { catOrder: d.catOrder.filter((c: unknown): c is string => typeof c === 'string').slice(0, 200) } : {}),
     createdAt: num(d.createdAt),
   };
 }
@@ -41,6 +42,7 @@ export function toProduct(id: string, d: DocumentData): Product | null {
     stock: d.stock === true,
     out: d.out === true,
     active: d.active !== false,
+    ...(typeof d.orden === 'number' && Number.isFinite(d.orden) ? { orden: d.orden } : {}),
   };
 }
 

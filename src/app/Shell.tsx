@@ -2,11 +2,12 @@
 // las pantallas de ese puesto. Encabezado con el estado de la señal, pestañas y avisos.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
-import { compareProducts } from '../domain/categories';
+import { productComparator } from '../domain/categories';
 import { canCharge, lugarLabel, orderStatus, waitsCoord } from '../domain/orders';
 import { money } from '../domain/money';
 import { debtorsFrom } from '../domain/payments';
 import { pendingCash, unverifiedPayments } from '../domain/reports';
+import type { Payment } from '../domain/types';
 import type { Puesto, Role } from '../domain/types';
 import { leaveCantina, publishPublicMenu, type PublicMenu } from '../data/actions';
 import { puestosFor } from '../data/session';
@@ -23,7 +24,9 @@ import { Mesas } from '../features/mesas/Mesas';
 import { MiCaja, MisMesas } from '../features/mesas/MiCaja';
 import { HelpSheet, InstallCard } from '../features/shared/Ayuda';
 import { FaltanteSheet } from '../features/shared/Faltante';
-import { beep, isSoundOn, setSound, unlockAudio } from '../lib/alerts';
+import { SoundBanner, probarSonido, useSoundState } from '../features/shared/Sonido';
+import { Historial } from '../features/coordinacion/Historial';
+import { beep, keepAwake, setSound, watchAudio } from '../lib/alerts';
 import { SKEW_WARNING_MS, syncClock } from '../lib/clock';
 import { IMPORT_EVENT, hasImport } from '../lib/importPedido';
 import { readJSON, writeJSON } from '../lib/storage';
@@ -37,7 +40,7 @@ import { askConfirm } from '../lib/ask';
 export const PUESTO_INFO: Record<Puesto, { icon: string; title: string; help: string }> = {
   mesas: { icon: '🍽️', title: 'Mozo/a', help: 'Abrís mesas, les cargás pedidos y pedís la cuenta cuando la mesa quiere pagar.' },
   coordinacion: { icon: '📋', title: 'Coordinación', help: 'Recibís los pedidos de comida, los mandás a preparar y controlás que salgan.' },
-  cocina: { icon: '🍳', title: 'Cocina / Cantina', help: 'Ves los pedidos que hay que preparar y avisás cuando están listos. Es el puesto de quienes están en la cocina y atienden el mostrador.' },
+  cocina: { icon: '🍳', title: 'Cocina / Cantina', help: 'Ves los pedidos que hay que preparar y avisás cuando están listos; y en la solapa Cantina vendés lo del mostrador, cargás los pedidos que llegan por WhatsApp y le rendís el efectivo a la Caja.' },
   caja: { icon: '💰', title: 'Caja', help: 'La plata: confirmás lo que entra (transferencias y el efectivo que rinden los mozos), vendés directo, encargues, pileta, anotados y cerrás la caja.' },
 };
 export const ROLE_LABEL: Record<Role, string> = { equipo: 'Mozo/a · Cocina / Cantina', coordinacion: 'Coordinación', caja: 'Caja', admin: 'Administración' };
@@ -64,7 +67,8 @@ export function Shell({ puesto, chosen, onPuesto, onLeave }: { puesto: Puesto; c
     );
   const allowed = puestosFor(me.role, cantina?.kitchenScreen !== false);
   if (!chosen || !allowed.includes(puesto)) return <PuestoPicker allowed={allowed} onPick={onPuesto} />;
-  if (puesto !== 'caja' && allowed.includes('caja')) return <ImportRedirect onPuesto={onPuesto}>{<PuestoShell key={puesto} puesto={puesto} onPuesto={onPuesto} onLeave={onLeave} />}</ImportRedirect>;
+  // (en Cocina / Cantina el pedido de WhatsApp se carga en la solapa Cantina, sin pasar a la caja)
+  if (puesto !== 'caja' && puesto !== 'cocina' && allowed.includes('caja')) return <ImportRedirect onPuesto={onPuesto}>{<PuestoShell key={puesto} puesto={puesto} onPuesto={onPuesto} onLeave={onLeave} />}</ImportRedirect>;
   return <PuestoShell key={puesto} puesto={puesto} onPuesto={onPuesto} onLeave={onLeave} />;
 }
 
@@ -120,6 +124,12 @@ function PuestoShell({ puesto, onPuesto, onLeave }: { puesto: Puesto; onPuesto: 
 
   useOrderAlerts(puesto);
   useBackgroundChores();
+  // pantalla siempre prendida (con la pantalla apagada la app no puede sonar); se cambia en el menú del nombre
+  const [awake, setAwake] = usePersisted<boolean>(`cantina-pantalla-${puesto}`, puesto !== 'mesas');
+  useEffect(() => {
+    keepAwake(awake);
+    return () => keepAwake(false);
+  }, [awake]);
   usePublishPublicMenu(puesto === 'caja');
   // la primera vez en cada puesto se abre la ayuda sola
   useEffect(() => {
@@ -151,8 +161,18 @@ function PuestoShell({ puesto, onPuesto, onLeave }: { puesto: Puesto; onPuesto: 
     coordinacion: [
       { id: 'coord', icon: '📋', label: 'Coordinación', badge: toCoord || allReady || undefined, el: <Coordinacion /> },
       { id: 'mesas', icon: '🍽️', label: 'Mesas', el: <Mesas defaultScope="all" /> },
+      { id: 'historial', icon: '🕘', label: 'Historial', el: <Historial /> },
     ],
-    cocina: [{ id: 'cocina', icon: '🍳', label: 'Cocina', el: <Kitchen /> }],
+    cocina: [
+      { id: 'cocina', icon: '🍳', label: 'Cocina', el: <Kitchen /> },
+      // el mostrador (vender lo disponible y rendir el efectivo) solo en este puesto y solo si puede cobrar
+      ...(mozoCobra
+        ? [
+            { id: 'cantina', icon: '🛒', label: 'Cantina', el: <Venta cantina /> },
+            { id: 'micaja', icon: '💵', label: 'Mi caja', el: <MiCaja /> },
+          ]
+        : []),
+    ],
     caja: [
       { id: 'mesas', icon: '🍽️', label: 'Mesas', badge: billsAsked || allReady || undefined, el: <Mesas defaultScope="all" /> },
       { id: 'vender', icon: '🛒', label: 'Vender', badge: pickupsReady || undefined, el: <Venta /> },
@@ -167,14 +187,14 @@ function PuestoShell({ puesto, onPuesto, onLeave }: { puesto: Puesto; onPuesto: 
   const current = tabs.find((t) => t.id === stored) ?? tabs[0]!;
   // pedido de WhatsApp recibido: a la pantalla "Vender"
   useEffect(() => {
-    if (puesto !== 'caja') return;
+    if (puesto !== 'caja' && !(puesto === 'cocina' && mozoCobra)) return;
     const go = () => {
-      if (hasImport(session.cid)) setTab('vender');
+      if (hasImport(session.cid)) setTab(puesto === 'caja' ? 'vender' : 'cantina');
     };
     go();
     window.addEventListener(IMPORT_EVENT, go);
     return () => window.removeEventListener(IMPORT_EVENT, go);
-  }, [puesto, session.cid, setTab]);
+  }, [puesto, mozoCobra, session.cid, setTab]);
 
   const header = !sync.connected ? 'bg-bad' : 'bg-ink';
   const syncText = !sync.connected
@@ -207,6 +227,7 @@ function PuestoShell({ puesto, onPuesto, onLeave }: { puesto: Puesto; onPuesto: 
 
       <main className={`mx-auto max-w-5xl px-3 pt-4 ${tabs.length > 1 ? 'pb-28' : 'pb-8'}`}>
         {!installHidden && <InstallCard onDismiss={() => setInstallHidden(true)} />}
+        <SoundBanner nagIfOff={puesto === 'cocina' && current.id === 'cocina'} />
         {me && !me.active ? <p className="py-10 text-center font-semibold text-bad">Tu usuario está desactivado. Hablá con una organizadora.</p> : current.el}
       </main>
 
@@ -237,6 +258,8 @@ function PuestoShell({ puesto, onPuesto, onLeave }: { puesto: Puesto; onPuesto: 
         puesto={puesto}
         onPuesto={onPuesto}
         onLeave={onLeave}
+        awake={awake}
+        onAwake={setAwake}
         onHelp={() => {
           setMenuOpen(false);
           setHelpOpen(true);
@@ -267,7 +290,7 @@ function usePublishPublicMenu(enabled: boolean) {
           whatsapp: cantina.whatsapp,
           items: products
             .filter((p) => p.active && p.price > 0)
-            .sort(compareProducts)
+            .sort(productComparator(cantina.catOrder))
             .slice(0, 300)
             .map((p) => ({ id: p.id, n: p.name, p: p.price, c: p.cat, o: isOut(p), ...(p.desc ? { d: p.desc } : {}) })),
         })
@@ -293,17 +316,21 @@ function UserSheet({
   onLeave,
   onHelp,
   onInstall,
+  awake,
+  onAwake,
 }: {
   open: boolean;
   onClose: () => void;
   puesto: Puesto;
   onPuesto: (p: Puesto) => void;
   onLeave: () => void;
+  awake: boolean;
+  onAwake: (on: boolean) => void;
   onHelp: () => void;
   onInstall: () => void;
 }) {
   const { session, me, sync, cantina } = useCantina();
-  const [sound, setSoundState] = useState(isSoundOn);
+  const sound = useSoundState().on;
   const [busy, setBusy] = useState(false);
   const [falta, setFalta] = useState(false);
   if (!me) return null;
@@ -354,15 +381,19 @@ function UserSheet({
         <Btn variant="ghost" onClick={() => setFalta(true)}>
           📝 Avisar que falta algo
         </Btn>
-        <Btn
-          variant="ghost"
-          onClick={() => {
-            setSound(!sound);
-            setSoundState(!sound);
-          }}
-        >
-          {sound ? '🔔 Sonido activado' : '🔕 Sonido apagado'}
-        </Btn>
+        <div className="grid grid-cols-2 gap-2">
+          <Btn variant="ghost" onClick={() => setSound(!sound)}>
+            {sound ? '🔔 Sonido activado' : '🔕 Sonido apagado'}
+          </Btn>
+          <Btn variant="ghost" onClick={() => void probarSonido()}>
+            🔊 Probar el sonido
+          </Btn>
+        </div>
+        {'wakeLock' in navigator && (
+          <Btn variant="ghost" onClick={() => onAwake(!awake)}>
+            {awake ? '☀️ Pantalla siempre prendida' : '🌙 La pantalla se apaga sola'}
+          </Btn>
+        )}
         <Btn variant="gray" onClick={() => void leave()} disabled={busy}>
           Salir / cambiar de usuario
         </Btn>
@@ -391,7 +422,7 @@ function useOrderAlerts(puesto: Puesto) {
     if (puesto === 'cocina' || puesto === 'coordinacion') {
       const incoming =
         puesto === 'cocina'
-          ? orders.filter((o) => o.kitchen && orderStatus(o) === 'nuevo' && !waitsCoord(o, cantina))
+          ? orders.filter((o) => o.kitchen && !o.done && orderStatus(o) === 'nuevo' && !waitsCoord(o, cantina))
           : orders.filter((o) => waitsCoord(o, cantina));
       const ids = new Set(incoming.map((o) => o.id));
       if (prevNew.current && [...ids].some((id) => !prevNew.current!.has(id))) beep(3);
@@ -420,27 +451,42 @@ function useOrderAlerts(puesto: Puesto) {
     prevReady.current = new Set(ready.map((o) => o.id));
   }, [orders, me, sync.loaded, puesto, cantina, tabs]);
 
-  // Caja: avisa cuando un mozo cobra efectivo (después te lo tiene que rendir). No avisa al cargar ni en práctica distinta.
+  // La plata (no avisa al cargar, ni por lo que cobró uno mismo):
+  // - Caja: un mozo cobró en efectivo (te lo tiene que rendir) o por transferencia (fijate que haya llegado).
+  // - Quien cobró: la Caja confirmó que recibió su efectivo.
   useEffect(() => {
-    if (!me || !sync.loaded || puesto !== 'caja') return;
+    if (!me || !sync.loaded) return;
     const practice = cantina?.practice === true;
-    const pend = pendingCash(payments, practice);
-    if (prevCash.current) {
-      const fresh = pend.filter((p) => !prevCash.current!.has(p.id));
-      if (fresh.length) {
+    const fresh = (list: Payment[]) => {
+      return prevCash.current ? list.filter((p) => !prevCash.current!.has(p.id)) : [];
+    };
+    let list: Payment[];
+    if (puesto === 'caja') {
+      list = [...pendingCash(payments, practice), ...unverifiedPayments(payments, practice)].filter((p) => p.by !== me.id);
+      const nuevos = fresh(list);
+      if (nuevos.length) {
         beep(2);
-        for (const p of fresh) notify(`💵 ${p.byName} cobró ${p.label} en efectivo: ${money(p.amount)}. Te lo tiene que rendir.`, 'ok');
+        for (const p of nuevos) {
+          if (p.method === 'efectivo') notify(`💵 ${p.byName} cobró ${p.label} en efectivo: ${money(p.amount)}. Te lo tiene que rendir.`, 'ok');
+          else notify(`🏦 ${p.byName} cobró ${p.label} por transferencia: ${money(p.amount)}. Fijate que haya llegado.`, 'ok');
+        }
+      }
+    } else {
+      list = payments.filter((p) => p.by === me.id && p.aRendir === true && p.rendidoAt && !p.voidedAt && (p.practice === true) === practice);
+      const nuevos = fresh(list);
+      if (nuevos.length) {
+        beep(1);
+        notify(`✔ La Caja recibió tu efectivo: ${money(nuevos.reduce((s, p) => s + p.amount, 0))}`, 'ok');
       }
     }
-    prevCash.current = new Set(pend.map((p) => p.id));
+    prevCash.current = new Set(list.map((p) => p.id));
   }, [payments, me, sync.loaded, puesto, cantina?.practice]);
 }
 
-/** Tareas de fondo: habilitar el audio con el primer toque y corregir la hora del celular. */
+/** Tareas de fondo: mantener habilitado el audio (cada toque lo reactiva) y corregir la hora del celular. */
 function useBackgroundChores() {
   useEffect(() => {
-    const unlock = () => unlockAudio();
-    window.addEventListener('pointerdown', unlock, { once: true });
+    const stopAudio = watchAudio();
     const check = () =>
       void syncClock().then((offset) => {
         if (offset !== null && Math.abs(offset) > SKEW_WARNING_MS) {
@@ -450,7 +496,7 @@ function useBackgroundChores() {
     check();
     const id = setInterval(check, 10 * 60_000);
     return () => {
-      window.removeEventListener('pointerdown', unlock);
+      stopAudio();
       clearInterval(id);
     };
   }, []);

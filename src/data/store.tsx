@@ -3,7 +3,7 @@
 // que todavía no subieron, marcados en `pendingIds`).
 //
 // Para gastar pocas lecturas del plan gratis de Firebase, cada puesto escucha solo lo que usa: cocina,
-// los pedidos pendientes de cocina; mozos y caja, los pedidos y cobros de la jornada; la caja, los gastos.
+// los pedidos pendientes de cocina (y toda la jornada si puede cobrar en la Cantina); mozos y caja, los pedidos y cobros de la jornada; la caja, los gastos.
 //
 // Modo práctica: mientras está prendido se ve solo lo cargado como práctica; apagado, solo lo real.
 import {
@@ -11,6 +11,7 @@ import {
 } from 'firebase/firestore';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { jornadaKey } from '../domain/jornada';
+import { canCharge } from '../domain/orders';
 import { debtsFrom, type Debt } from '../domain/payments';
 import { remainingMap } from '../domain/stock';
 import { openTabs, type Tab } from '../domain/tabs';
@@ -44,11 +45,11 @@ export interface CantinaState {
   gastos: Gasto[];
   stockDay: StockDay | null;
   faltantes: Faltante[];
-  /** Mesas abiertas (cuentas sin cobrar). Vacío en el puesto de cocina (no las escucha). */
+  /** Mesas abiertas (cuentas sin cobrar). Vacío en el puesto de cocina sin permiso de cobrar (no las escucha). */
   tabs: Tab[];
   /**
    * Encargues (para retirar) de jornadas anteriores que todavía no se cobraron: siguen en la lista hasta que
-   * los retiran. Solo en caja y coordinación.
+   * los retiran. Solo en caja, coordinación y cocina con permiso de cobrar (Cantina).
    */
   olderPickups: Order[];
   /** Anotados: deudas "a cuenta" de todas las jornadas (solo en el puesto de caja). */
@@ -161,6 +162,9 @@ export function CantinaProvider({ session, puesto, onRevoked, children }: { sess
     if (isPermissionError(err)) void confirmRevoked();
   };
   const base = (name: string) => collection(db, 'cantinas', cid, name);
+  // el puesto de cocina escucha solo lo pendiente de cocina, salvo quien puede cobrar: tiene la solapa Cantina
+  const myRole = staff.items.find((s) => s.id === session.staffId)?.role;
+  const soloCocina = puesto === 'cocina' && !(myRole && canCharge(myRole, cantina));
 
   useEffect(() => {
     const unsubs = [
@@ -179,21 +183,22 @@ export function CantinaProvider({ session, puesto, onRevoked, children }: { sess
   }, [cid, jornada]);
 
   useEffect(() => {
-    // cocina: solo lo que falta preparar o entregar; el resto: toda la jornada (mesas, cobros, stock)
+    // cocina: solo lo que falta preparar o entregar (si además puede cobrar, para vender en la Cantina,
+    // toda la jornada); el resto: toda la jornada (mesas, cobros, stock)
     const orderFilters: QueryConstraint[] = [where('jornada', '==', jornada)];
-    if (puesto === 'cocina') orderFilters.push(where('done', '==', false));
+    if (soloCocina) orderFilters.push(where('done', '==', false));
     const unsubs = [onSnapshot(query(base('orders'), ...orderFilters), opts, (s) => setOrders(fromSnapshot(s, toOrder)), onError)];
-    if (puesto === 'cocina') setPayments(loadedEmpty());
+    if (soloCocina) setPayments(loadedEmpty());
     else unsubs.push(onSnapshot(query(base('payments'), where('jornada', '==', jornada)), opts, (s) => setPayments(fromSnapshot(s, toPayment)), onError));
     if (puesto === 'caja') unsubs.push(onSnapshot(query(base('gastos'), where('jornada', '==', jornada)), opts, (s) => setGastos(fromSnapshot(s, toGasto)), onError));
     else setGastos(loadedEmpty());
     return () => unsubs.forEach((u) => u());
-  }, [cid, jornada, puesto]);
+  }, [cid, jornada, puesto, soloCocina]);
 
   // encargues sin cobrar de otros días (caja y coordinación) y anotados (caja)
   useEffect(() => {
     const unsubs: Array<() => void> = [];
-    if (puesto === 'caja' || puesto === 'coordinacion') {
+    if (puesto === 'caja' || puesto === 'coordinacion' || (puesto === 'cocina' && !soloCocina)) {
       const q = query(base('orders'), where('lugar', '==', 'retirar'), where('closedAt', '==', null));
       unsubs.push(onSnapshot(q, opts, (s) => setOlder(fromSnapshot(s, toOrder)), onError));
     } else setOlder(loadedEmpty());
@@ -206,7 +211,7 @@ export function CantinaProvider({ session, puesto, onRevoked, children }: { sess
       setCobrosDeuda(loadedEmpty());
     }
     return () => unsubs.forEach((u) => u());
-  }, [cid, puesto]);
+  }, [cid, puesto, soloCocina]);
 
   const pendingIds = useMemo(
     () =>
@@ -239,7 +244,7 @@ export function CantinaProvider({ session, puesto, onRevoked, children }: { sess
     const visible = <T extends { practice?: boolean }>(list: T[]) => list.filter((x) => (x.practice === true) === practice);
     const ordersV = visible(orders.items);
     const paymentsV = visible(payments.items);
-    const stockLeft = puesto === 'cocina' ? new Map() : remainingMap(products.items, stockDay, ordersV);
+    const stockLeft = soloCocina ? new Map() : remainingMap(products.items, stockDay, ordersV);
     const isOut = (p: Product) => p.out || (stockLeft.get(p.id)?.remaining ?? 1) <= 0;
     const olderPickups = visible(older.items).filter((o) => o.jornada !== jornada && !o.voidedAt);
     // los cobros de la deuda pueden estar en las dos listas (un cobro "a cuenta" de hoy también está en payments)
@@ -258,7 +263,7 @@ export function CantinaProvider({ session, puesto, onRevoked, children }: { sess
       gastos: visible(gastos.items),
       stockDay,
       faltantes: faltantes.items,
-      tabs: puesto === 'cocina' ? [] : openTabs([...ordersV, ...olderPickups], paymentsV),
+      tabs: soloCocina ? [] : openTabs([...ordersV, ...olderPickups], paymentsV),
       olderPickups,
       debts: puesto === 'caja' ? debtsFrom([...debtPays.values()]) : [],
       stockLeft,
@@ -267,7 +272,7 @@ export function CantinaProvider({ session, puesto, onRevoked, children }: { sess
       jornada,
       sync: { connected, pending: pendingIds.size, loaded: orders.loaded && products.loaded && staff.loaded },
     };
-  }, [session, puesto, me, cantina, staff, products, orders, payments, gastos.items, older.items, cuentas.items, cobrosDeuda.items, stockDay, faltantes.items, pendingIds, jornada, connected]);
+  }, [session, puesto, me, cantina, staff, products, orders, payments, gastos.items, older.items, cuentas.items, cobrosDeuda.items, stockDay, faltantes.items, pendingIds, jornada, connected, soloCocina]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -18,6 +18,9 @@ Publicada en https://cantina-del-poli.web.app (proyecto Firebase `cantina-del-po
 - Medios de pago: **efectivo**, **transferencia** y **a cuenta** (`method: 'cuenta'`, con nombre y teléfono
   obligatorios). "a cuenta" no es plata: queda en **Anotados** y se cobra después con un cobro que apunta a
   la deuda (`payment.deuda` = id del cobro "a cuenta"). Nada se borra: se anula.
+- **Cobro con el medio equivocado**: Hoy › Cobros › **Corregir** anula y vuelve a cobrar en una sola escritura
+  (`changePaymentMethod`, mismo día y monto, a nombre de quien corrige). Lo que quedó sin cobrar de otro día se
+  cobra desde Más › Historial y el cobro queda en el **día de la venta** (`jornada` del pedido).
 - **Encargues / para retirar** (con "para cuándo"), que siguen visibles aunque sean de otro día. Hay
   **envío a domicilio solo para encargues** (donas, tortas fritas…), con dirección y teléfono obligatorios
   (`order.envio`, `order.tel`).
@@ -31,6 +34,8 @@ Publicada en https://cantina-del-poli.web.app (proyecto Firebase `cantina-del-po
   `vendido = cobrado − cobros de deudas viejas + anotado a cuenta + sin cobrar` (`controlDiff` en
   `src/domain/reports.ts`).
 - "Carne / pollo" en la carta son **empanadas**. Los combos para llevar son editables (descripción = qué trae).
+- **Orden de la carta**: lo elige la caja (Más › Carta › Cambiar el orden, o subiendo el Excel entero con las
+  filas movidas): `cantina.catOrder` (categorías) y `product.orden` (dentro de cada una). Vale también para el QR.
 - Precios: comidas = última temporada; bebidas = PDF de precios sugeridos 2026/27 (en `src/domain/template.ts`).
   Precio 0 = "sin precio": se ve pero no se puede vender.
 

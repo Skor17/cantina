@@ -9,7 +9,7 @@ import { useCantina } from '../../data/store';
 import { Empty, inputClass } from '../../ui/kit';
 
 export function MenuPicker({ id, qty, onAdd, stickyTop = 'top-0' }: { id: string; qty: Record<string, number>; onAdd: (p: Product) => void; stickyTop?: string }) {
-  const { products, stockLeft, isOut, orders } = useCantina();
+  const { products, stockLeft, isOut, orders, cantina } = useCantina();
   const [q, setQ] = useState('');
   const visible = useMemo(
     () => products.filter((p) => p.active && (!q.trim() || matchesSearch(p, q))),
@@ -27,9 +27,9 @@ export function MenuPicker({ id, qty, onAdd, stickyTop = 'top-0' }: { id: string
       .slice(0, 6);
   }, [orders, products, q]);
   const groups = useMemo(() => {
-    const g = groupByCategory(visible);
+    const g = groupByCategory(visible, cantina?.catOrder);
     return top.length >= 3 ? [{ cat: '⭐ Lo más pedido hoy', items: top }, ...g] : g;
-  }, [visible, top]);
+  }, [visible, top, cantina?.catOrder]);
   const idFor = (i: number) => `cat-${id}-${i}`;
 
   return (

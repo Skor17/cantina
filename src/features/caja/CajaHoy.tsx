@@ -3,10 +3,10 @@
 import { useMemo, useState } from 'react';
 import { formatJornada, hhmm } from '../../domain/jornada';
 import { money, parseMoney } from '../../domain/money';
-import { METHOD_LABEL } from '../../domain/payments';
+import { METHOD_ICON, METHOD_LABEL, MONEY_METHODS } from '../../domain/payments';
 import { cashByPerson, controlDiff, pendingCash, summarizeDay, unverifiedPayments, type CashByPerson } from '../../domain/reports';
-import type { Payment } from '../../domain/types';
-import { addGasto, markRendido, saveResumen, verifyPayment, voidGasto, voidPayment } from '../../data/actions';
+import type { PayMethod, Payment } from '../../domain/types';
+import { addGasto, changePaymentMethod, markRendido, saveResumen, verifyPayment, voidGasto, voidPayment } from '../../data/actions';
 import { useCantina } from '../../data/store';
 import { now } from '../../lib/clock';
 import { notify } from '../../lib/notify';
@@ -14,6 +14,7 @@ import { plural } from '../../lib/text';
 import { Btn, Empty, Field, SectionTitle, Sheet, inputClass } from '../../ui/kit';
 import { downloadExcel } from '../admin/excel';
 import { askConfirm } from '../../lib/ask';
+import { TableView } from '../mesas/TableView';
 
 export function Stat({ label, value, tone = '' }: { label: string; value: string; tone?: string }) {
   return (
@@ -35,6 +36,8 @@ export function CajaHoy() {
   const faltaRendir = new Map(efectivoMozos.map((g) => [g.staffId, g.total]));
   const [closing, setClosing] = useState(false);
   const [addingGasto, setAddingGasto] = useState(false);
+  const [fixing, setFixing] = useState<Payment | null>(null);
+  const [openTab, setOpenTab] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const diff = controlDiff(s);
 
@@ -45,15 +48,6 @@ export function CajaHoy() {
       markRendido(session.cid, g.payments.map((p) => p.id), me.id);
       notify(`✔ Recibiste ${money(g.total)} de ${name}`, 'ok');
     }
-  }
-
-  async function anular(p: Payment) {
-    if (!me) return;
-    if (p.method === 'cuenta' && debts.some((d) => d.origin.id === p.id && d.cobros.length > 0))
-      return notify('Esta cuenta ya tiene pagos. Primero anulá esos pagos (dicen "Deuda · …").', 'warn');
-    const what = p.method === 'cuenta' ? `lo anotado a cuenta de ${p.deudor ?? p.label}` : `el cobro de ${money(p.amount)} (${p.label})`;
-    const vuelve = p.method !== 'cuenta' && !p.deuda && p.orderIds.length > 0 ? ' La mesa vuelve a aparecer para cobrarla de nuevo (por ejemplo, si se cobró con el medio equivocado).' : '';
-    if (await askConfirm(`¿Anular ${what}? Por ejemplo, si se devolvió la plata o se cargó mal.${vuelve}`, { ok: 'Anular', danger: true })) voidPayment(session.cid, p.id, me.id);
   }
 
   async function excel() {
@@ -158,13 +152,16 @@ export function CajaHoy() {
       {tabs.length ? (
         <div className="rounded-2xl bg-white">
           {tabs.map((t) => (
-            <div key={t.key} className="flex justify-between border-b border-line p-3 last:border-0">
+            <button key={t.key} type="button" onClick={() => setOpenTab(t.key)} className="flex w-full items-center justify-between gap-2 border-b border-line p-3 text-left last:border-0">
               <span>
                 <b>{t.label}</b> {t.billAt ? <span className="rounded-full bg-orange-100 px-2 text-xs font-bold text-warn">🧾 pidió la cuenta</span> : null}{' '}
                 <span className="text-sm text-mut">· {t.waiters.map((w) => w.name).join(', ')}</span>
               </span>
-              <b className="text-brand">{money(t.remaining)}</b>
-            </div>
+              <span className="flex-none text-right">
+                <b className="block text-brand">{money(t.remaining)}</b>
+                <span className="text-xs font-bold text-blue">Cobrar ›</span>
+              </span>
+            </button>
           ))}
         </div>
       ) : (
@@ -262,8 +259,8 @@ export function CajaHoy() {
                 </span>
                 <b className={p.voidedAt ? 'line-through' : ''}>{money(p.amount)}</b>
                 {!p.voidedAt && me && (
-                  <button type="button" className="rounded-lg px-2 py-1 text-sm text-bad" onClick={() => void anular(p)}>
-                    Anular
+                  <button type="button" className="rounded-lg px-2 py-1 text-sm font-semibold text-blue" onClick={() => setFixing(p)}>
+                    Corregir
                   </button>
                 )}
               </div>
@@ -283,7 +280,80 @@ export function CajaHoy() {
       </div>
       {closing && <CierreSheet onClose={() => setClosing(false)} />}
       {addingGasto && <GastoSheet onClose={() => setAddingGasto(false)} />}
+      {fixing && <CorregirSheet payment={fixing} hasCobros={debts.some((d) => d.origin.id === fixing.id && d.cobros.length > 0)} onClose={() => setFixing(null)} />}
+      {openTab && <TableView tabKey={openTab} onClose={() => setOpenTab(null)} />}
     </div>
+  );
+}
+
+/** Con qué se puede corregir un cobro: lo que es plata (no "a cuenta"), y si ya se rindió, no. */
+export function canChangeMethod(p: Payment): boolean {
+  return !p.voidedAt && p.method !== 'cuenta' && !(p.aRendir && p.rendidoAt);
+}
+
+/**
+ * Corregir un cobro: si se cargó con el medio equivocado, se cambia en un paso (se anula y queda uno nuevo con
+ * el medio correcto, así la venta nunca queda sin cobrar). Si se devolvió la plata o se cobró de más, se anula.
+ */
+function CorregirSheet({ payment: p, hasCobros, onClose }: { payment: Payment; hasCobros: boolean; onClose: () => void }) {
+  const { session, me } = useCantina();
+  if (!me) return null;
+  const otros = canChangeMethod(p) ? MONEY_METHODS.filter((m) => m !== p.method) : [];
+
+  function cambiar(m: PayMethod) {
+    if (!me) return;
+    changePaymentMethod(session.cid, p, m, me);
+    notify(`✔ Corregido: ${p.label} ${money(p.amount)} ahora es ${METHOD_LABEL[m].toLowerCase()}`, 'ok');
+    onClose();
+  }
+
+  async function anular() {
+    if (!me) return;
+    if (p.method === 'cuenta' && hasCobros) return notify('Esta cuenta ya tiene pagos. Primero anulá esos pagos (dicen "Deuda · …").', 'warn');
+    const what = p.method === 'cuenta' ? `lo anotado a cuenta de ${p.deudor ?? p.label}` : `el cobro de ${money(p.amount)} (${p.label})`;
+    const vuelve = p.method !== 'cuenta' && !p.deuda && p.orderIds.length > 0 ? ' Lo que se había cobrado vuelve a quedar sin cobrar (en "Mesas y pedidos sin cobrar").' : '';
+    if (!(await askConfirm(`¿Anular ${what}?${vuelve}`, { ok: 'Anular', danger: true }))) return;
+    voidPayment(session.cid, p.id, me.id);
+    onClose();
+  }
+
+  return (
+    <Sheet open onClose={onClose} title="Corregir el cobro">
+      <div className="mb-3 rounded-2xl bg-white p-3">
+        <div className="flex justify-between gap-2">
+          <b>{p.label}</b>
+          <b className="tabular-nums">{money(p.amount)}</b>
+        </div>
+        <div className="text-sm text-mut">
+          {hhmm(p.at)} · {METHOD_ICON[p.method]} {METHOD_LABEL[p.method]}
+          {p.method === 'cuenta' && p.deudor ? ` de ${p.deudor}` : ''} · {p.method === 'cuenta' ? 'lo anotó' : 'lo cobró'} {p.byName}
+        </div>
+      </div>
+      {otros.length > 0 && (
+        <>
+          <p className="mb-2 font-bold">¿Pagó con otro medio?</p>
+          <div className="grid gap-2">
+            {otros.map((m) => (
+              <Btn key={m} big variant="blue" onClick={() => cambiar(m)}>
+                {METHOD_ICON[m]} Fue {m === 'efectivo' ? 'en efectivo' : 'por transferencia'}
+              </Btn>
+            ))}
+          </div>
+          <p className="mt-2 text-sm text-mut">
+            Se cambia solo el medio de pago: mismo monto y mismo día. Queda registrado que lo corregiste vos.
+            {p.by !== me.id && otros.includes('efectivo') && <> Si era efectivo y lo cobró {p.byName}, pedile esa plata.</>}
+          </p>
+          <hr className="my-4 border-line" />
+        </>
+      )}
+      {p.aRendir && p.rendidoAt && p.method !== 'cuenta' && <p className="mb-2 text-sm text-mut">Este efectivo ya te lo rindieron: no se puede cambiar el medio, solo anular.</p>}
+      <p className="mb-2 text-sm text-mut">
+        {p.method === 'cuenta' ? '¿Se anotó por error?' : '¿Se devolvió la plata o se cobró de más?'}
+      </p>
+      <Btn variant="gray" className="w-full" onClick={() => void anular()}>
+        {p.method === 'cuenta' ? 'Anular lo anotado' : 'Anular el cobro'}
+      </Btn>
+    </Sheet>
   );
 }
 

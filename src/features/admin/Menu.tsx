@@ -4,15 +4,17 @@
 // - "Cambiar precios": subir (o bajar) un % todo el menú o una categoría, con redondeo y vista previa.
 // - Copiar la carta como texto (para el grupo de la semana siguiente) e importar una lista.
 // - Bajar la carta en Excel, editarla en la compu y subirla (muestra los cambios antes de aplicar; nunca borra).
+//   Si el archivo trae la carta entera, la carta queda en el orden de las filas.
+// - Cambiar el orden: las categorías (▲ ▼, o arriba de todo) y los productos dentro de cada una.
 // - Cargar la carta de Grupo Uno 2026/27: solo la primera vez, con la carta vacía.
 // - Combos para llevar: la descripción dice qué trae cada combo (se cambia tocando el nombre).
 import { useMemo, useRef, useState } from 'react';
-import { DEFAULT_CATEGORY, compareProducts, groupByCategory, isDrinkCategory, matchesSearch } from '../../domain/categories';
-import { describeChange, menuAsText, mergeCarta, mergeList, parseProductLines, priceChanges } from '../../domain/menu';
+import { DEFAULT_CATEGORY, groupByCategory, isDrinkCategory, matchesSearch, moveItem, productComparator, renumber } from '../../domain/categories';
+import { applyListOrder, changesOrder, describeChange, menuAsText, mergeCarta, mergeList, orderFromList, parseProductLines, priceChanges } from '../../domain/menu';
 import { COMBOS_CAT, MENU_TEMPLATE } from '../../domain/template';
 import { money, parseMoney } from '../../domain/money';
 import type { Product, Station } from '../../domain/types';
-import { importProducts, renameCategory, saveProduct, setProductOut, updatePrices, updateProducts } from '../../data/actions';
+import { importProducts, renameCategory, saveProduct, setCatOrder, setProductOrder, setProductOut, updatePrices, updateProducts } from '../../data/actions';
 import { useCantina } from '../../data/store';
 import { notify } from '../../lib/notify';
 import { plural } from '../../lib/text';
@@ -29,17 +31,22 @@ export function Menu() {
   const [pricing, setPricing] = useState(false);
   const [importing, setImporting] = useState(false);
   const [carta, setCarta] = useState(false);
+  const [ordering, setOrdering] = useState(false);
   const [importText, setImportText] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
   const active = products.filter((p) => p.active);
   const visible = q.trim() ? active.filter((p) => matchesSearch(p, q)) : active;
-  const inactive = products.filter((p) => !p.active).sort(compareProducts);
+  const order = cantina?.catOrder;
+  const inactive = products.filter((p) => !p.active).sort(productComparator(order));
   const sinPrecio = active.filter((p) => p.price <= 0);
 
   async function rename(cat: string, items: Product[]) {
     const name = await askText(`Nuevo nombre para la categoría "${cat}":`, cat, { ok: 'Cambiar nombre' });
     if (!name || !name.trim() || name.trim() === cat) return;
-    renameCategory(session.cid, items.map((p) => p.id), name);
+    const nuevo = name.trim().slice(0, 40);
+    // si la carta tiene un orden elegido, la categoría conserva su lugar con el nombre nuevo
+    const catOrder = order?.includes(cat) ? [...new Set(order.map((c) => (c === cat ? nuevo : c)))] : undefined;
+    renameCategory(session.cid, items.map((p) => p.id), name, catOrder);
     notify(`✔ "${cat}" ahora se llama "${name.trim()}"`, 'ok');
   }
 
@@ -52,6 +59,11 @@ export function Menu() {
           Cambiar precios
         </Btn>
       </div>
+      {active.length > 1 && (
+        <Btn variant="ghost" className="mt-2 w-full" onClick={() => setOrdering(true)}>
+          ↕ Cambiar el orden de la carta
+        </Btn>
+      )}
       {!products.length && (
         <Btn variant="ghost" className="mt-2 w-full" onClick={() => setCarta(true)}>
           📋 Cargar la carta Grupo Uno 2026/27
@@ -73,7 +85,7 @@ export function Menu() {
       />
 
       {!active.length && <Empty>La carta está vacía. Agregá productos o importá una lista.</Empty>}
-      {groupByCategory(visible).map((g) => (
+      {groupByCategory(visible, order).map((g) => (
         <section key={g.cat}>
           <div className="mt-5 mb-2 flex items-center justify-between gap-2">
             <h2 className="text-sm font-bold tracking-wide text-mut uppercase">{g.cat}</h2>
@@ -139,7 +151,7 @@ export function Menu() {
         <Btn
           variant="ghost"
           disabled={!active.length}
-          onClick={() => downloadCarta(products, cantina?.name ?? 'cantina').catch(() => notify('No pude armar el Excel. Probá de nuevo.', 'warn'))}
+          onClick={() => downloadCarta(products, cantina?.name ?? 'cantina', order).catch(() => notify('No pude armar el Excel. Probá de nuevo.', 'warn'))}
         >
           📥 Bajar la carta en Excel
         </Btn>
@@ -153,7 +165,7 @@ export function Menu() {
           variant="ghost"
           disabled={!active.length}
           onClick={() => {
-            void navigator.clipboard?.writeText(menuAsText(active));
+            void navigator.clipboard?.writeText(menuAsText(active, order));
             notify(`✔ Carta copiada (${active.length} productos). Mandásela al otro grupo y que la pegue en "Pegar lista de precios".`, 'ok');
           }}
         >
@@ -170,6 +182,7 @@ export function Menu() {
       )}
       {pricing && <PriceSheet onClose={() => setPricing(false)} />}
       {carta && <CartaSheet onClose={() => setCarta(false)} />}
+      {ordering && <OrdenSheet onClose={() => setOrdering(false)} />}
       <ImportSheet open={importing} text={importText} setText={setImportText} onClose={() => setImporting(false)} />
     </div>
   );
@@ -261,15 +274,18 @@ function ProductSheet({ product, defaultCat, onClose }: { product: Product | nul
   function save(active = product?.active ?? true) {
     const n = parseMoney(price);
     if (!name.trim() || n === null) return notify('Completá nombre y precio.', 'warn');
+    const finalCat = cat.trim().slice(0, 40) || DEFAULT_CATEGORY;
     saveProduct(session.cid, product?.id ?? null, {
       name: name.trim().slice(0, 60),
       ...(desc.trim() ? { desc: desc.trim().slice(0, 120) } : {}),
       price: n,
-      cat: cat.trim().slice(0, 40) || DEFAULT_CATEGORY,
+      cat: finalCat,
       station,
       stock,
       out: product?.out ?? false,
       active,
+      // conserva su lugar en la carta; si cambia de categoría, va al final de la nueva
+      ...(product?.orden !== undefined && product.cat === finalCat ? { orden: product.orden } : {}),
     });
     notify(product ? (active ? '✔ Guardado' : `✔ "${product.name}" salió de la carta`) : `✔ "${name.trim()}" agregado a la carta`, 'ok');
     onClose();
@@ -345,7 +361,8 @@ function PriceSheet({ onClose }: { onClose: () => void }) {
   const pct = Number(pctText.replace(',', '.'));
   const valid = Number.isFinite(pct) && pct !== 0 && pct > -90 && pct <= 300;
   // en el mismo orden que la carta, para que la vista previa se lea fácil
-  const target = (scope ? active.filter((p) => p.cat === scope) : active).sort(compareProducts);
+  const { cantina } = useCantina();
+  const target = (scope ? active.filter((p) => p.cat === scope) : active).sort(productComparator(cantina?.catOrder));
   const changes = useMemo(() => (valid ? priceChanges(target, pct, step) : []), [valid, target, pct, step]);
 
   async function apply() {
@@ -405,11 +422,17 @@ function PriceSheet({ onClose }: { onClose: () => void }) {
 }
 
 function ImportSheet({ open, text, setText, onClose }: { open: boolean; text: string; setText: (t: string) => void; onClose: () => void }) {
-  const { session, products } = useCantina();
+  const { session, products, cantina } = useCantina();
   const lines = parseProductLines(text);
   // lo que ya está (mismo nombre) cambia; lo nuevo se agrega. Nunca borra nada.
   const m = mergeList(products, lines);
-  const nothing = !m.add.length && !m.change.length;
+  // si es la carta entera (ej. el Excel bajado, con las filas movidas), la carta queda en ese orden
+  const order = orderFromList(products, lines, cantina?.catOrder);
+  const ordered = order ? applyListOrder(m, products, order) : m;
+  // (si queda en el mismo orden que ahora, no se guarda nada del orden)
+  const reorders = !!order && changesOrder(products, cantina?.catOrder, order, ordered);
+  const withOrder = reorders ? ordered : m;
+  const nothing = !m.add.length && !m.change.length && !reorders;
   return (
     <Sheet open={open} onClose={onClose} title="Cambios en la carta">
       <p className="mb-2 text-mut">
@@ -425,6 +448,7 @@ function ImportSheet({ open, text, setText, onClose }: { open: boolean; text: st
       <p className="my-2 font-semibold">
         {nothing ? 'Nada para cambiar todavía' : `${plural(m.change.length, 'producto cambia', 'productos cambian')} · ${plural(m.add.length, 'producto nuevo', 'productos nuevos')}`}
       </p>
+      {reorders && <p className="mb-2 rounded-2xl bg-blue-50 p-2 text-sm font-semibold text-blue">↕ La carta queda en el orden de la lista (categorías y productos).</p>}
       {!nothing && (
         <div className="mb-2 max-h-48 overflow-y-auto rounded-2xl bg-white p-2 text-sm">
           {m.change.map((c) => (
@@ -447,9 +471,13 @@ function ImportSheet({ open, text, setText, onClose }: { open: boolean; text: st
         big
         disabled={nothing}
         onClick={() => {
-          if (m.add.length) importProducts(session.cid, m.add);
-          if (m.change.length) updateProducts(session.cid, m.change.map((c) => ({ id: c.product.id, data: c.data })));
-          notify(`✔ ${plural(m.change.length, 'producto cambiado', 'productos cambiados')}, ${plural(m.add.length, 'producto agregado', 'productos agregados')}`, 'ok');
+          if (withOrder.add.length) importProducts(session.cid, withOrder.add);
+          if (withOrder.change.length) updateProducts(session.cid, withOrder.change.map((c) => ({ id: c.product.id, data: c.data })));
+          if (order && reorders) setCatOrder(session.cid, order.cats);
+          notify(
+            `✔ ${plural(m.change.length, 'producto cambiado', 'productos cambiados')}, ${plural(m.add.length, 'producto agregado', 'productos agregados')}${reorders ? ', y la carta quedó en el orden de la lista' : ''}`,
+            'ok',
+          );
           setText('');
           onClose();
         }}
@@ -523,5 +551,92 @@ function CartaSheet({ onClose }: { onClose: () => void }) {
         </Btn>
       </div>
     </Sheet>
+  );
+}
+
+/**
+ * Cambiar el orden de la carta (así la ven los mozos, la caja y los clientes en el QR): las categorías con ▲ ▼ o
+ * ⤒ (arriba de todo), y tocando una categoría, sus productos. Cada toque se guarda al instante.
+ */
+function OrdenSheet({ onClose }: { onClose: () => void }) {
+  const { session, products, cantina } = useCantina();
+  const [open, setOpen] = useState<string | null>(null);
+  const order = cantina?.catOrder;
+  const groups = groupByCategory(
+    products.filter((p) => p.active),
+    order,
+  );
+  const cats = groups.map((g) => g.cat);
+
+  function moveCat(from: number, to: number) {
+    const next = moveItem(cats, from, to);
+    // las categorías que hoy no tienen productos conservan su lugar guardado (al final)
+    setCatOrder(session.cid, [...next, ...(order ?? []).filter((c) => !next.includes(c))]);
+  }
+
+  function moveProduct(items: Product[], from: number, to: number) {
+    setProductOrder(session.cid, renumber(moveItem(items, from, to)));
+  }
+
+  return (
+    <Sheet open onClose={onClose} title="Orden de la carta">
+      <p className="mb-3 text-mut">
+        Así ven la carta los mozos, la caja y los clientes (QR). Con <b>▲ ▼</b> movés una categoría y con <b>⤒</b> la ponés primera. Tocá el nombre de una
+        categoría para ordenar sus productos.
+      </p>
+      <ol className="grid gap-2">
+        {groups.map((g, i) => (
+          <li key={g.cat} className="rounded-2xl bg-white">
+            <div className="flex items-center gap-1 p-1 pl-3">
+              <button type="button" className="min-w-0 flex-1 py-2 text-left font-bold" aria-expanded={open === g.cat} onClick={() => setOpen(open === g.cat ? null : g.cat)}>
+                {open === g.cat ? '▾' : '▸'} {g.cat} <span className="font-normal text-mut">({g.items.length})</span>
+              </button>
+              <Arrow label={`Poner ${g.cat} primera`} disabled={i === 0} onClick={() => moveCat(i, 0)}>
+                ⤒
+              </Arrow>
+              <Arrow label={`Subir ${g.cat}`} disabled={i === 0} onClick={() => moveCat(i, i - 1)}>
+                ▲
+              </Arrow>
+              <Arrow label={`Bajar ${g.cat}`} disabled={i === groups.length - 1} onClick={() => moveCat(i, i + 1)}>
+                ▼
+              </Arrow>
+            </div>
+            {open === g.cat && (
+              <ol className="border-t border-line">
+                {g.items.map((p, k) => (
+                  <li key={p.id} className="flex items-center gap-1 border-b border-line py-1 pr-1 pl-6 last:border-0">
+                    <span className="min-w-0 flex-1">{p.name}</span>
+                    <Arrow label={`Subir ${p.name}`} disabled={k === 0} onClick={() => moveProduct(g.items, k, k - 1)}>
+                      ▲
+                    </Arrow>
+                    <Arrow label={`Bajar ${p.name}`} disabled={k === g.items.length - 1} onClick={() => moveProduct(g.items, k, k + 1)}>
+                      ▼
+                    </Arrow>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </li>
+        ))}
+      </ol>
+      <p className="mt-3 text-sm text-mut">Lo nuevo que se agrega va al final de su categoría (o de la carta, si es una categoría nueva): movelo desde acá.</p>
+      <Btn big className="mt-3" onClick={onClose}>
+        Listo
+      </Btn>
+    </Sheet>
+  );
+}
+
+function Arrow({ label, disabled, onClick, children }: { label: string; disabled: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+      className="h-11 w-11 flex-none rounded-xl border-2 border-line text-lg font-bold active:scale-95 disabled:opacity-25"
+    >
+      {children}
+    </button>
   );
 }

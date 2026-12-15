@@ -17,7 +17,8 @@ import { CuentaSheet } from '../shared/Cuenta';
 import { PayPanel } from '../shared/PayPanel';
 import type { Dest } from './Composer';
 
-export function TableView({ tabKey, onClose, onAddOrder }: { tabKey: string; onClose: () => void; onAddOrder: (d: Dest) => void }) {
+/** `onAddOrder`: sin él (ej. al cobrar desde Hoy) no se ofrece sumar pedidos. Una venta en caja no suma pedidos. */
+export function TableView({ tabKey, onClose, onAddOrder }: { tabKey: string; onClose: () => void; onAddOrder?: (d: Dest) => void }) {
   const { session, me, tabs, jornada, cantina, puesto } = useCantina();
   const [paying, setPaying] = useState(false);
   const [showing, setShowing] = useState<Order | null>(null);
@@ -91,9 +92,11 @@ export function TableView({ tabKey, onClose, onAddOrder }: { tabKey: string; onC
             📲 Avisar por WhatsApp {tab.envio ? 'que salió el envío' : 'que está listo'}
           </Btn>
         )}
-        <Btn big variant="ghost" onClick={() => onAddOrder(dest)}>
-          ＋ Agregar pedido
-        </Btn>
+        {onAddOrder && tab.lugar !== 'caja' && (
+          <Btn big variant="ghost" onClick={() => onAddOrder(dest)}>
+            ＋ Agregar pedido
+          </Btn>
+        )}
         <Btn variant="ghost" onClick={() => setCuenta(true)}>
           🧾 Mostrar la cuenta
         </Btn>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adjustPrice, delimitedToText, describeChange, menuAsText, rowsToText, mergeCarta, mergeList, parseProductLines, parseProductList, priceChanges } from './menu';
+import { adjustPrice, applyListOrder, changesOrder, delimitedToText, describeChange, isVisibleChange, menuAsText, orderFromList, rowsToText, mergeCarta, mergeList, parseProductLines, parseProductList, priceChanges } from './menu';
 import { COMBOS_CAT, MENU_TEMPLATE } from './template';
 import type { Product } from './types';
 
@@ -158,5 +158,43 @@ describe('carta desde una planilla', () => {
   it('un csv con comas se convierte a punto y coma', () => {
     expect(delimitedToText('Nombre,Precio\n"Pizza, común",9500')).toBe('Nombre;Precio\nPizza, común;9500');
     expect(delimitedToText('A;1,5')).toBe('A;1,5');
+  });
+});
+
+describe('ordenar la carta con un archivo (bajar el Excel, mover filas, subirlo)', () => {
+  const carta = [p('Pepsi', 1800, 'Gaseosas', 'directo'), p('Agua', 1500, 'Gaseosas', 'directo'), p('Pizza', 9000, 'Pizzas'), p('Combo 1', 12000, 'Combos')];
+
+  it('la carta entera: las categorías y los productos quedan en el orden de los renglones', () => {
+    const lines = parseProductLines(['Combo 1;12000;Combos', 'Combo 2;15000;Combos', 'Pizza;9000;Pizzas', 'Agua;1500;Gaseosas', 'Pepsi;1800;Gaseosas'].join('\n'));
+    const order = orderFromList(carta, lines, ['Helados'])!;
+    expect(order.cats).toEqual(['Combos', 'Pizzas', 'Gaseosas', 'Helados']);
+    expect([...order.orden.entries()]).toEqual([['combo 1', 0], ['combo 2', 1], ['pizza', 0], ['agua', 0], ['pepsi', 1]]);
+    const m = applyListOrder(mergeList(carta, lines), carta, order);
+    expect(m.add).toEqual([expect.objectContaining({ name: 'Combo 2', orden: 1 })]);
+    // nada más cambia de lugar: no se ve como "cambio" en la lista, pero se guarda
+    expect(m.change.filter(isVisibleChange)).toEqual([]);
+    expect(m.change.map((c) => [c.product.name, c.data.orden])).toEqual([['Pepsi', 1], ['Agua', 0], ['Pizza', 0], ['Combo 1', 0]]);
+  });
+
+  it('una lista con algunos precios (no trae todas las categorías) no cambia el orden', () => {
+    expect(orderFromList(carta, parseProductLines('Pepsi;2000;Gaseosas\nAgua;1600;Gaseosas'))).toBeNull();
+  });
+
+  it('sin la columna Categoría, cada producto sigue en la suya', () => {
+    const order = orderFromList(carta, parseProductLines('Pizza;9000\nCombo 1;12000\nPepsi;1800\nAgua;1500'))!;
+    expect(order.cats).toEqual(['Pizzas', 'Combos', 'Gaseosas']);
+  });
+
+  it('subir el mismo archivo que se bajó no cambia nada; mover filas sí', () => {
+    const lines = parseProductLines(menuAsText(carta));
+    const order = orderFromList(carta, lines)!;
+    expect(changesOrder(carta, undefined, order, applyListOrder(mergeList(carta, lines), carta, order))).toBe(false);
+    const movida = parseProductLines(['Pizza;9000;Pizzas', ...menuAsText(carta).split(String.fromCharCode(10)).filter((l) => !l.startsWith('Pizza'))].join(String.fromCharCode(10)));
+    const order2 = orderFromList(carta, movida)!;
+    expect(changesOrder(carta, undefined, order2, applyListOrder(mergeList(carta, movida), carta, order2))).toBe(true);
+  });
+
+  it('copiar la carta respeta el orden elegido', () => {
+    expect(menuAsText(carta, ['Pizzas'])).toMatch(/^Pizza;/);
   });
 });

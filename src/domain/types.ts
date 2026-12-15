@@ -56,6 +56,11 @@ export interface Cantina {
   cobraCaja: boolean;
   /** Los pedidos con comida pasan por Coordinación, que los manda a cocina. */
   coordina: boolean;
+  /**
+   * Orden de las categorías en la carta (lo elige la caja en Más › Carta). Las que no están, van al final en el
+   * orden de siempre (bebidas, después comida). Vacío = el orden de siempre.
+   */
+  catOrder?: string[];
   createdAt: number;
 }
 
@@ -83,6 +88,8 @@ export interface Product {
   out: boolean;
   /** false = dado de baja (no se borra, para no perder el historial). */
   active: boolean;
+  /** Lugar dentro de su categoría (0 = primero). Sin esto, va al final, por nombre. */
+  orden?: number;
 }
 
 export interface OrderItem {
